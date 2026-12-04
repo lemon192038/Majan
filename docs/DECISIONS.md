@@ -44,6 +44,7 @@
 | D-038 | 公開環境 | Render 無料プラン（singapore, Node 22.22）。DBはインスタンス内SQLiteのため再デプロイ・スリープ復帰でデータ消失 | 試遊用。本番は永続ディスク/外部DBが必要 |
 | D-039 | データベース | SQLite → PostgreSQL（Supabase）。既存プロジェクトの他アプリ（public スキーマ）と分離するため専用スキーマ `mahjong` と専用ロール `mahjong_app`（mahjong スキーマのみ USAGE/CREATE）を使用。DB層は async 化し、テストは PGlite。CC記帳はアカウント行ロック（FOR UPDATE）で同時二重消費を防止 | ユーザー指定（データ管理は Supabase） |
 | D-040 | 中継サーバー | Cloudflare Worker（静的配信）+ 単一 Durable Object `Hub`（API・WebSocket・対局ルームをメモリ保持）。対局中のDO退避時は対局が失われる（終局データのみ永続） | ユーザー指定（中継は Cloudflare） |
+| D-041 | Supabase 接続 | Worker からは Cloudflare Hyperdrive 経由で接続（`HYPERDRIVE` binding を最優先、`DATABASE_URL` は予備）。直接接続は TLS 段階で切断され postgres.js が再接続ループしサブリクエスト上限を超えたため | 安定性・Cloudflare 推奨構成 |
 
 ## 仕様上の矛盾・注意点
 - 5.5 初期キャラクター案は「38人」と記載されるが、列挙を数えると40人。40人で実装（`apps/server/src/config/catalog.ts` の validateCatalog で検証）。
