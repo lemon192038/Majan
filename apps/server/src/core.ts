@@ -68,14 +68,17 @@ export function createCore(opts: CoreOptions) {
   // ---- 自分 ----
   route('GET', '/api/me', true, async (c) => {
     const me = need(c);
-    return {
-      account: me, profile: await acc.getProfile(db, me.id), cc: await eco.balance(db, me.id), ep: await eco.balance(db, me.id, 'EP'),
-      ranks: await acc.rankInfo(db, me.id), unread: await social.unreadCount(db, me.id), loginBonus: await eco.loginBonusStatus(db, me.id),
-      activeMatch: mm.activeMatchOf(me.id),
-    };
+    // 独立したクエリは並行実行（DB往復を1回分に）
+    const [profile, cc, ep, ranks, unread, loginBonus] = await Promise.all([
+      acc.getProfile(db, me.id), eco.balance(db, me.id), eco.balance(db, me.id, 'EP'), acc.rankInfo(db, me.id), social.unreadCount(db, me.id), eco.loginBonusStatus(db, me.id),
+    ]);
+    return { account: me, profile, cc, ep, ranks, unread, loginBonus, activeMatch: mm.activeMatchOf(me.id) };
   });
   route('PATCH', '/api/me/profile', true, async (c) => await acc.updateProfile(db, need(c).id, c.body));
-  route('GET', '/api/inventory', true, async (c) => ({ items: await eco.inventory(db, need(c).id), cc: await eco.balance(db, need(c).id), ep: await eco.balance(db, need(c).id, 'EP') }));
+  route('GET', '/api/inventory', true, async (c) => {
+    const [items, cc, ep] = await Promise.all([eco.inventory(db, need(c).id), eco.balance(db, need(c).id), eco.balance(db, need(c).id, 'EP')]);
+    return { items, cc, ep };
+  });
   route('GET', '/api/wallet/history', true, async (c) => await eco.history(db, need(c).id));
 
   // ---- カタログ ----

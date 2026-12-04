@@ -102,7 +102,7 @@ const WORLD_BG: Record<string, string> = {
 const RC: Record<string, string> = { N: '#9aa0aa', R: '#4cc36a', SR: '#4a90ff', SSR: '#b06bff', UR: '#f1c232', LR: '#fff' };
 
 /** 立ち絵のあるキャラ（docs/assets/character_sheet.jpg から scripts/crop_characters.py で生成） */
-const ART = new Set('rino misaki yui ren noa yuma amane mio philia lisette albert mireille celestia nox elsia asteria kohaku chiyo momiji hayate tamamo shion amaterasu airi no07 rei seraphim meru victoria pipi edgar luciela veronica evangeline lucien'.split(' '));
+const ART = new Set('rino misaki yui ren noa yuma amane mio philia lisette albert mireille celestia nox elsia asteria kohaku chiyo momiji hayate tamamo shion amaterasu airi no07 rei seraphim meru victoria pipi edgar luciela veronica evangeline lucien chronoa alicia michael nova iris'.split(' '));
 export const hasArt = (id: string) => ART.has(id);
 const BASE = (import.meta as any).env?.BASE_URL ?? '/';
 export const artUrl = (id: string, face = false) => `${BASE}chars/${id}${face ? '_face' : ''}.webp`;

@@ -202,8 +202,8 @@ export async function claimLoginBonus(db: DB, accountId: number) {
 }
 
 export async function loginBonusStatus(db: DB, accountId: number) {
-  const n = (await db.prepare('SELECT COUNT(*) AS c FROM login_bonus WHERE account_id = ?').get(accountId) as { c: number }).c;
-  const claimedToday = !!await db.prepare('SELECT 1 FROM login_bonus WHERE account_id = ? AND date_key = ?').get(accountId, jstDateKey());
+  const r = await db.prepare('SELECT COUNT(*) AS c, COUNT(*) FILTER (WHERE date_key = ?) AS today FROM login_bonus WHERE account_id = ?').get(jstDateKey(), accountId) as { c: number; today: number };
+  const n = Number(r.c), claimedToday = Number(r.today) > 0;
   return { totalDays: n, nextDay: (n % 30) + (claimedToday ? 0 : 1), claimedToday, rewards: Array.from({ length: 30 }, (_, i) => loginBonusFor(i + 1)) };
 }
 
@@ -221,11 +221,17 @@ export async function recordMissionEvent(db: DB, accountId: number, event: Missi
 }
 
 export async function missionList(db: DB, accountId: number) {
-  const chars = (await db.prepare("SELECT COUNT(*) AS c FROM inventory WHERE account_id = ? AND item_type = 'character'").get(accountId) as { c: number }).c;
+  // 2クエリを並行実行（以前はミッションごとに1クエリ）
+  const keys = [...new Set(MISSIONS.map(periodKey))];
+  const [cr, all] = await Promise.all([
+    db.prepare("SELECT COUNT(*) AS c FROM inventory WHERE account_id = ? AND item_type = 'character'").get(accountId) as Promise<{ c: number }>,
+    db.prepare(`SELECT mission_id, period_key, progress, claimed_at FROM user_missions WHERE account_id = ? AND period_key IN (${keys.map(() => '?').join(',')})`).all(accountId, ...keys) as Promise<{ mission_id: string; period_key: string; progress: number; claimed_at: number | null }[]>,
+  ]);
+  const chars = Number(cr.c);
   const rows = new Map<string, { progress: number; claimed_at: number | null }>();
   for (const m of MISSIONS) {
-    const r = await db.prepare('SELECT progress, claimed_at FROM user_missions WHERE account_id = ? AND mission_id = ? AND period_key = ?').get(accountId, m.id, periodKey(m)) as { progress: number; claimed_at: number | null } | undefined;
-    rows.set(m.id, r ?? { progress: 0, claimed_at: null });
+    const r = all.find((x) => x.mission_id === m.id && x.period_key === periodKey(m));
+    rows.set(m.id, r ? { progress: r.progress, claimed_at: r.claimed_at } : { progress: 0, claimed_at: null });
   }
   const done = (id: string) => { const m = MISSIONS.find((x) => x.id === id)!; return rows.get(id)!.progress >= m.target; };
   return MISSIONS.map((m) => {

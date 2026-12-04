@@ -15,6 +15,9 @@ PANELS = [
                         ('edgar', 905), ('luciela', 945), ('veronica', 985), ('evangeline', 1025), ('lucien', 1077)]),
 ]
 SCALE = 3
+# 追加シート（docs/assets/character_sheet2.jpg、高解像度の5人）: (id, x中心, 顔の上端y)
+SRC2 = os.path.join(ROOT, 'docs/assets/character_sheet2.jpg')
+SHEET2 = [('chronoa', 122, 28), ('alicia', 338, 52), ('michael', 562, 22), ('nova', 790, 52), ('iris', 1012, 50)]
 
 def fade(im, edge=0.2):  # 既存アルファと乗算
     """左右端をフェードさせ、隣のキャラの写り込みを目立たなくする"""
@@ -43,11 +46,18 @@ def main():
             face = sheet.crop((cx - fw // 2, top, cx + fw // 2, top + fw)).resize((fw * SCALE, fw * SCALE), Image.LANCZOS).filter(ImageFilter.UnsharpMask(2, 60, 2))
             face.save(os.path.join(OUT, f'{cid}_face.webp'), quality=88)
             ids.append(cid)
+    sheet2 = Image.open(SRC2).convert('RGB')
+    for cid, cx, ft in SHEET2:
+        full = sheet2.crop((cx - 112, 12, cx + 112, 650)).resize((224 * 3 // 2, 638 * 3 // 2), Image.LANCZOS)
+        fade(full, 0.14).save(os.path.join(OUT, f'{cid}.webp'), quality=88)
+        sheet2.crop((cx - 52, ft, cx + 52, ft + 104)).resize((210, 210), Image.LANCZOS).save(os.path.join(OUT, f'{cid}_face.webp'), quality=88)
+        ids.append(cid)
     print(len(ids), 'characters:', ' '.join(ids))
     if '--sheet' in sys.argv:  # 確認用コンタクトシート
         tiles = [Image.open(os.path.join(OUT, f'{i}.webp')).convert('RGBA') for i in ids]
         faces = [Image.open(os.path.join(OUT, f'{i}_face.webp')).convert('RGB') for i in ids]
         H = 260; row = Image.new('RGB', (12 * 90, 4 * (H + 90)), (40, 40, 60))
+        ids_ = ids
         for n, (t, f) in enumerate(zip(tiles, faces)):
             r, c = divmod(n, 12)
             t = t.resize((int(t.width * H / t.height), H)); row.paste(t, (c * 90, r * (H + 90)), t)

@@ -146,8 +146,9 @@ export async function updateProfile(db: DB, accountId: number, body: Record<stri
 
 export async function rankInfo(db: DB, accountId: number) {
   const out: Record<string, { tier: number; tierName: string; points: number; promoteAt: number | null; peak: string; games: number }> = {};
+  const rows = await db.prepare('SELECT * FROM rank_profiles WHERE account_id = ? AND season_id = ? AND players IN (3, 4)').all(accountId, CURRENT_SEASON) as { players: number; tier: number; points: number; peak_tier: number; games: number }[];
   for (const players of [4, 3]) {
-    const r = await db.prepare('SELECT * FROM rank_profiles WHERE account_id = ? AND players = ? AND season_id = ?').get(accountId, players, CURRENT_SEASON) as { tier: number; points: number; peak_tier: number; games: number } | undefined;
+    const r = rows.find((x) => Number(x.players) === players);
     const tier = r?.tier ?? 0;
     out[players] = { tier, tierName: TIERS[tier].name, points: r?.points ?? 0, promoteAt: Number.isFinite(TIERS[tier].promoteAt) ? TIERS[tier].promoteAt : null, peak: TIERS[r?.peak_tier ?? 0].name, games: r?.games ?? 0 };
   }
