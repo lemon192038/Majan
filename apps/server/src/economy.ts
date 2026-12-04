@@ -13,6 +13,13 @@ export async function balance(db: DB, accountId: number, currency: Currency = 'C
   return r?.balance_after ?? 0;
 }
 
+/** CC と EP の残高を1クエリで取得 */
+export async function balances(db: DB, accountId: number): Promise<{ cc: number; ep: number }> {
+  const q = (c: string) => `(SELECT balance_after FROM currency_ledger WHERE account_id = ? AND currency = '${c}' ORDER BY id DESC LIMIT 1)`;
+  const r = await db.prepare(`SELECT ${q('CC')} AS cc, ${q('EP')} AS ep`).get(accountId, accountId) as { cc: number | null; ep: number | null };
+  return { cc: Number(r.cc ?? 0), ep: Number(r.ep ?? 0) };
+}
+
 /** 台帳への記帳（冪等キー重複時は false を返し何もしない） */
 async function post(db: DB, accountId: number, currency: Currency, amount: number, type: string, ref: string | null, key: string | null): Promise<boolean> {
   if (!Number.isInteger(amount)) throw new Error('amount must be integer');
