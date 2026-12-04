@@ -1,6 +1,6 @@
 # MAHJONG CHRONICLE: Cloudflare Worker（中継サーバー）+ Durable Object（対局・WebSocket）
 # データは Supabase（PostgreSQL, mahjong スキーマ）。接続文字列は secret `DATABASE_URL`（コードに書かない）。
-name = "mahjong-chronicle"
+name = "majan"
 main = "src/index.ts"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
