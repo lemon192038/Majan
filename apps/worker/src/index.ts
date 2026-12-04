@@ -21,7 +21,8 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {
-      const stub = env.HUB.get(env.HUB.idFromName('hub'));
+      // DB（Supabase ソウル）に近いアジア太平洋に配置。旧 'hub'（米国に作成済み）は使わない
+      const stub = env.HUB.get(env.HUB.idFromName('hub-apac'), { locationHint: 'apac' });
       return stub.fetch(req);
     }
     return env.ASSETS.fetch(req);
