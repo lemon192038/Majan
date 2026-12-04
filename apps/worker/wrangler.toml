@@ -21,3 +21,8 @@ new_sqlite_classes = ["Hub"]
 
 [observability]
 enabled = true
+
+# Supabase への接続プール（接続情報は Hyperdrive 側に保存。ID は秘密情報ではない）
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "20f6e37955954219beaac044498b3c6a"
