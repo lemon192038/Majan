@@ -1,6 +1,6 @@
 # PROGRESS
 
-## 段位戦ボット補充（D-050）: 実装・テスト済み（15秒で実力相当ボット補充、CPU表記なし）。本番確認は次項。
+## 段位戦ボット補充（D-050）: 実装・テスト済み（15秒で実力相当ボット補充、CPU表記なし）。本番確認済み（参加11秒後に開始、相手のisCpu=false・CPU表記なし）。
 
 ## 実装済み（テスト済み）
 - Phase 0: 調査・計画（docs/PROJECT_AUDIT.md, IMPLEMENTATION_PLAN.md, DECISIONS.md）
