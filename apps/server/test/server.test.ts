@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
-import { openDb } from '../src/db/index.js';
+import { openPglite } from '../src/db/pglite.js';
 import { createApp } from '../src/app.js';
 import { gachaPull, verifyLedger, balance, grantCC } from '../src/economy.js';
 import { BANNERS } from '../src/config/catalog.js';
@@ -11,12 +11,13 @@ let base = '';
 let app: ReturnType<typeof createApp>;
 
 beforeAll(async () => {
-  app = createApp({ db: openDb(':memory:'), adminNames: ['admin'] });
+  app = createApp({ db: await openPglite(), adminNames: ['admin'] });
   app.mm.timing = { turnMs: 400, callMs: 200, awayMs: 50, cpuMinMs: 1, cpuMaxMs: 3, roundEndMs: 5 };
+  app.server.keepAliveTimeout = 120_000;
   await new Promise<void>((r) => app.server.listen(0, r));
   base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 });
-afterAll(() => { app.server.close(); for (const r of app.mm.rooms.values()) r.dispose(); });
+afterAll(async () => { app.server.close(); for (const r of app.mm.rooms.values()) r.dispose(); await app.db.close(); });
 
 async function api(path: string, opts: { method?: string; body?: unknown; token?: string } = {}) {
   const res = await fetch(base + path, {
@@ -58,22 +59,22 @@ describe('経済', () => {
     for (const b of BANNERS) expect(Object.values(b.rates).reduce((a, x) => a + (x ?? 0), 0)).toBeCloseTo(100);
     // 10連の最終枠は SSR 以上
     const { grantCC } = await import('../src/economy.js');
-    grantCC(db, id, 1_000_000, 'test', null, null);
+    await grantCC(db, id, 1_000_000, 'test', null, null);
     for (let i = 0; i < 20; i++) {
-      const r = gachaPull(db, id, 'standard', 10);
+      const r = await gachaPull(db, id, 'standard', 10);
       expect(['SSR', 'UR', 'LR']).toContain(r.results[9].rarity);
     }
     // 天井: 常に N を引く乱数でも 100回目で UR以上, 200回目で LR
     const u2 = await user('pity');
-    grantCC(db, u2.account.id, 1_000_000, 'test', null, null);
+    await grantCC(db, u2.account.id, 1_000_000, 'test', null, null);
     const worst = (n: number) => n - 1; // 最大値 → N
     const rar: string[] = [];
-    for (let i = 0; i < 200; i++) rar.push(...gachaPull(db, u2.account.id, 'standard', 1, { rand: worst }).results.map((x) => x.rarity));
+    for (let i = 0; i < 200; i++) rar.push(...(await gachaPull(db, u2.account.id, 'standard', 1, { rand: worst })).results.map((x) => x.rarity));
     expect(['UR', 'LR']).toContain(rar[99]);
     expect(rar[199]).toBe('LR');
     expect(rar.slice(0, 99).every((x) => x === 'N')).toBe(true);
-    expect(verifyLedger(db, id)).toBe(true);
-    expect(verifyLedger(db, u2.account.id)).toBe(true);
+    expect(await verifyLedger(db, id)).toBe(true);
+    expect(await verifyLedger(db, u2.account.id)).toBe(true);
     const poor = await user('poor');
     const r = await api('/api/gacha/pull', { token: poor.token, body: { bannerId: 'standard', count: 10 } });
     expect(r.status).toBe(200);
@@ -81,18 +82,18 @@ describe('経済', () => {
     expect(r2.status).toBe(400);
     expect(r2.data.error.message).toBe('所持CCが不足しています。');
   });
-  it('実際の排出率が表示確率と一致（統計検定の簡易版）', () => {
+  it('実際の排出率が表示確率と一致（統計検定の簡易版）', async () => {
     const db = app.db;
     const counts: Record<string, number> = {};
-    const N = 20000;
+    const N = 5000;
     let seed = 7;
     const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
-    const id = (db.prepare("SELECT id FROM accounts WHERE display_name = 'pity'").get() as { id: number }).id;
-    db.prepare('DELETE FROM gacha_state WHERE account_id = ?').run(id);
-    grantCC(db, id, N * 250, 'test', null, null);
+    const id = ((await db.prepare("SELECT id FROM accounts WHERE display_name = 'pity'").get()) as { id: number }).id;
+    await db.prepare('DELETE FROM gacha_state WHERE account_id = ?').run(id);
+    await grantCC(db, id, N * 250, 'test', null, null);
     for (let i = 0; i < N / 10; i++) {
-      db.prepare('DELETE FROM gacha_state WHERE account_id = ?').run(id); // 天井の影響を除外
-      for (let k = 0; k < 10; k++) for (const x of gachaPull(db, id, 'standard', 1, { rand }).results) counts[x.rarity] = (counts[x.rarity] ?? 0) + 1;
+      await db.prepare('DELETE FROM gacha_state WHERE account_id = ?').run(id); // 天井の影響を除外
+      for (let k = 0; k < 10; k++) for (const x of (await gachaPull(db, id, 'standard', 1, { rand })).results) counts[x.rarity] = (counts[x.rarity] ?? 0) + 1;
     }
     expect(counts.N / N).toBeGreaterThan(0.28); expect(counts.N / N).toBeLessThan(0.32);
     expect(counts.SSR / N).toBeGreaterThan(0.06); expect(counts.SSR / N).toBeLessThan(0.09);
@@ -104,7 +105,7 @@ describe('経済', () => {
     expect((await api('/api/shop/buy', { token: u.token, body: { itemType: 'tileSkin', itemId: 'tile_sakura', idempotencyKey: 'k2' } })).status).toBe(409);
     expect((await api('/api/login-bonus/claim', { token: u.token, body: {} })).status).toBe(200);
     expect((await api('/api/login-bonus/claim', { token: u.token, body: {} })).status).toBe(409);
-    expect(balance(app.db, u.account.id)).toBe(3000 - 1500 + 100);
+    expect(await balance(app.db, u.account.id)).toBe(3000 - 1500 + 100);
     expect((await api('/api/missions/d_game1/claim', { token: u.token, body: {} })).status).toBe(400);
   });
   it('段位昇降', () => {

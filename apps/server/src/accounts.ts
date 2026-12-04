@@ -18,61 +18,61 @@ function validateName(name: unknown): string {
   return n;
 }
 
-export function register(db: DB, nameIn: unknown, password: unknown): { token: string; account: Account } {
+export async function register(db: DB, nameIn: unknown, password: unknown): Promise<{ token: string; account: Account }> {
   const name = validateName(nameIn);
   if (typeof password !== 'string' || password.length < 8 || password.length > 128) throw err(400, 'invalid_password', 'パスワードは8文字以上で入力してください。');
-  return tx(db, () => {
-    const exists = db.prepare('SELECT 1 FROM accounts WHERE display_name = ?').get(name);
+  return tx(db, async () => {
+    const exists = await db.prepare('SELECT 1 FROM accounts WHERE display_name = ?').get(name);
     if (exists) throw err(409, 'name_taken', 'その名前は既に使われています。');
     const now = Date.now();
     let publicId = randDigits(9);
-    while (db.prepare('SELECT 1 FROM accounts WHERE public_id = ?').get(publicId)) publicId = randDigits(9);
+    while (await db.prepare('SELECT 1 FROM accounts WHERE public_id = ?').get(publicId)) publicId = randDigits(9);
     let code = randCode(8);
-    while (db.prepare('SELECT 1 FROM accounts WHERE friend_code = ?').get(code)) code = randCode(8);
-    const r = db.prepare('INSERT INTO accounts (public_id, friend_code, display_name, password_hash, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?)')
+    while (await db.prepare('SELECT 1 FROM accounts WHERE friend_code = ?').get(code)) code = randCode(8);
+    const r = await db.prepare('INSERT INTO accounts (public_id, friend_code, display_name, password_hash, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
       .run(publicId, code, name, hashPassword(password), now, now);
     const id = Number(r.lastInsertRowid);
-    db.prepare('INSERT INTO profiles (account_id, main_character_id, main_costume_id, favorite_ids, title_id, frame_id, background_id, tile_skin_id, table_id, visibility, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    await db.prepare('INSERT INTO profiles (account_id, main_character_id, main_costume_id, favorite_ids, title_id, frame_id, background_id, tile_skin_id, table_id, visibility, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .run(id, INITIAL_CHARACTERS[0], `${INITIAL_CHARACTERS[0]}_default`, JSON.stringify([INITIAL_CHARACTERS[0]]), 'title_newbie', 'frame_basic', 'bg_night', 'tile_classic', 'table_blue', JSON.stringify(DEFAULT_VISIBILITY), now);
-    for (const c of INITIAL_CHARACTERS) grantItem(db, id, 'character', c, 'initial');
-    for (const c of COSMETICS.filter((x) => x.initial)) grantItem(db, id, c.type, c.id, 'initial');
-    grantCC(db, id, INITIAL_CC, 'initial_grant', 'initial', `initial:${id}`);
-    const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as Account;
-    return { token: createSession(db, id), account };
+    for (const c of INITIAL_CHARACTERS) await grantItem(db, id, 'character', c, 'initial');
+    for (const c of COSMETICS.filter((x) => x.initial)) await grantItem(db, id, c.type, c.id, 'initial');
+    await grantCC(db, id, INITIAL_CC, 'initial_grant', 'initial', `initial:${id}`);
+    const account = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as Account;
+    return { token: await createSession(db, id), account };
   });
 }
 
-export function login(db: DB, nameIn: unknown, password: unknown) {
+export async function login(db: DB, nameIn: unknown, password: unknown) {
   const name = validateName(nameIn);
-  const row = db.prepare('SELECT * FROM accounts WHERE display_name = ?').get(name) as (Account & { password_hash: string }) | undefined;
+  const row = await db.prepare('SELECT * FROM accounts WHERE display_name = ?').get(name) as (Account & { password_hash: string }) | undefined;
   if (!row || typeof password !== 'string' || !verifyPassword(password, row.password_hash)) throw err(401, 'bad_credentials', '名前またはパスワードが違います。');
   if (row.status !== 'active') throw err(403, 'suspended', 'このアカウントは利用が制限されています。');
-  db.prepare('UPDATE accounts SET last_login_at = ? WHERE id = ?').run(Date.now(), row.id);
+  await db.prepare('UPDATE accounts SET last_login_at = ? WHERE id = ?').run(Date.now(), row.id);
   const { password_hash: _ph, ...account } = row;
-  return { token: createSession(db, row.id), account };
+  return { token: await createSession(db, row.id), account };
 }
 
-function createSession(db: DB, accountId: number): string {
+async function createSession(db: DB, accountId: number): Promise<string> {
   const token = newToken();
   const now = Date.now();
-  db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(sha256(token), accountId, now, now + SESSION_TTL);
+  await db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(sha256(token), accountId, now, now + SESSION_TTL);
   return token;
 }
 
-export function logout(db: DB, token: string) {
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
+export async function logout(db: DB, token: string) {
+  await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
 }
 
-export function accountByToken(db: DB, token: string | undefined | null): Account | null {
+export async function accountByToken(db: DB, token: string | undefined | null): Promise<Account | null> {
   if (!token) return null;
-  const row = db.prepare('SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?').get(sha256(token), Date.now()) as (Account & { password_hash?: string }) | undefined;
+  const row = await db.prepare('SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?').get(sha256(token), Date.now()) as (Account & { password_hash?: string }) | undefined;
   if (!row || row.status !== 'active') return null;
   delete row.password_hash;
   return row;
 }
 
-export function accountByPublicId(db: DB, publicId: string): Account | null {
-  return (db.prepare('SELECT id, public_id, friend_code, display_name, role, status, created_at FROM accounts WHERE public_id = ?').get(publicId) as unknown as Account) ?? null;
+export async function accountByPublicId(db: DB, publicId: string): Promise<Account | null> {
+  return (await db.prepare('SELECT id, public_id, friend_code, display_name, role, status, created_at FROM accounts WHERE public_id = ?').get(publicId) as unknown as Account) ?? null;
 }
 
 export interface Profile {
@@ -81,8 +81,8 @@ export interface Profile {
   bio: string; visibility: typeof DEFAULT_VISIBILITY; dm_policy: 'friends' | 'all' | 'none'; settings: Record<string, unknown>;
 }
 
-export function getProfile(db: DB, accountId: number): Profile {
-  const r = db.prepare('SELECT * FROM profiles WHERE account_id = ?').get(accountId) as Record<string, string>;
+export async function getProfile(db: DB, accountId: number): Promise<Profile> {
+  const r = await db.prepare('SELECT * FROM profiles WHERE account_id = ?').get(accountId) as Record<string, string>;
   return {
     ...(r as unknown as Profile),
     favorite_ids: JSON.parse(r.favorite_ids), support_ids: JSON.parse(r.support_ids),
@@ -91,31 +91,31 @@ export function getProfile(db: DB, accountId: number): Profile {
 }
 
 /** プロフィール更新（所持していない装飾は設定不可） */
-export function updateProfile(db: DB, accountId: number, body: Record<string, unknown>) {
-  const p = getProfile(db, accountId);
-  const own = (type: string, id: unknown) => typeof id === 'string' && ownsItem(db, accountId, type, id);
+export async function updateProfile(db: DB, accountId: number, body: Record<string, unknown>) {
+  const p = await getProfile(db, accountId);
+  const own = async (type: string, id: unknown) => typeof id === 'string' && (await ownsItem(db, accountId, type, id));
   if (body.main_character_id !== undefined) {
-    if (!own('character', body.main_character_id)) throw err(400, 'not_owned', '所持していないキャラクターです。');
+    if (!await own('character', body.main_character_id)) throw err(400, 'not_owned', '所持していないキャラクターです。');
     p.main_character_id = body.main_character_id as string;
     p.main_costume_id = `${p.main_character_id}_default`;
   }
   if (body.main_costume_id !== undefined) {
     const id = body.main_costume_id as string;
     const isDefault = id === `${p.main_character_id}_default`;
-    if (!isDefault && !own('costume', id)) throw err(400, 'not_owned', '所持していない衣装です。');
+    if (!isDefault && !await own('costume', id)) throw err(400, 'not_owned', '所持していない衣装です。');
     if (!id.startsWith(p.main_character_id + '_')) throw err(400, 'invalid', '衣装がキャラクターと一致しません。');
     p.main_costume_id = id;
   }
   for (const [key, max] of [['favorite_ids', 3], ['support_ids', 2]] as const) {
     const v = body[key];
     if (v === undefined) continue;
-    if (!Array.isArray(v) || v.length > max || !v.every((x) => own('character', x))) throw err(400, 'invalid', `${key === 'favorite_ids' ? 'お気に入り' : 'サポート'}は所持キャラクターから最大${max}人です。`);
+    if (!Array.isArray(v) || v.length > max || !(await Promise.all(v.map((x) => own('character', x)))).every(Boolean)) throw err(400, 'invalid', `${key === 'favorite_ids' ? 'お気に入り' : 'サポート'}は所持キャラクターから最大${max}人です。`);
     p[key] = [...new Set(v as string[])];
   }
   const cos: [keyof Profile, string][] = [['title_id', 'title'], ['frame_id', 'frame'], ['background_id', 'background'], ['tile_skin_id', 'tileSkin'], ['table_id', 'table']];
   for (const [key, type] of cos) {
     if (body[key] === undefined) continue;
-    if (!own(type, body[key])) throw err(400, 'not_owned', '所持していないアイテムです。');
+    if (!await own(type, body[key])) throw err(400, 'not_owned', '所持していないアイテムです。');
     (p as unknown as Record<string, unknown>)[key] = body[key];
   }
   if (body.bio !== undefined) {
@@ -135,19 +135,19 @@ export function updateProfile(db: DB, accountId: number, body: Record<string, un
   if (body.settings !== undefined && typeof body.settings === 'object' && JSON.stringify(body.settings).length < 2000) p.settings = body.settings as Record<string, unknown>;
   if (body.display_name !== undefined) {
     const name = validateName(body.display_name);
-    const ex = db.prepare('SELECT id FROM accounts WHERE display_name = ? AND id != ?').get(name, accountId);
+    const ex = await db.prepare('SELECT id FROM accounts WHERE display_name = ? AND id != ?').get(name, accountId);
     if (ex) throw err(409, 'name_taken', 'その名前は既に使われています。');
-    db.prepare('UPDATE accounts SET display_name = ? WHERE id = ?').run(name, accountId);
+    await db.prepare('UPDATE accounts SET display_name = ? WHERE id = ?').run(name, accountId);
   }
-  db.prepare(`UPDATE profiles SET main_character_id=?, main_costume_id=?, favorite_ids=?, support_ids=?, title_id=?, frame_id=?, background_id=?, tile_skin_id=?, table_id=?, bio=?, visibility=?, dm_policy=?, settings=?, updated_at=? WHERE account_id=?`)
+  await db.prepare(`UPDATE profiles SET main_character_id=?, main_costume_id=?, favorite_ids=?, support_ids=?, title_id=?, frame_id=?, background_id=?, tile_skin_id=?, table_id=?, bio=?, visibility=?, dm_policy=?, settings=?, updated_at=? WHERE account_id=?`)
     .run(p.main_character_id, p.main_costume_id, JSON.stringify(p.favorite_ids), JSON.stringify(p.support_ids), p.title_id, p.frame_id, p.background_id, p.tile_skin_id, p.table_id, p.bio, JSON.stringify(p.visibility), p.dm_policy, JSON.stringify(p.settings), Date.now(), accountId);
-  return getProfile(db, accountId);
+  return await getProfile(db, accountId);
 }
 
-export function rankInfo(db: DB, accountId: number) {
+export async function rankInfo(db: DB, accountId: number) {
   const out: Record<string, { tier: number; tierName: string; points: number; promoteAt: number | null; peak: string; games: number }> = {};
   for (const players of [4, 3]) {
-    const r = db.prepare('SELECT * FROM rank_profiles WHERE account_id = ? AND players = ? AND season_id = ?').get(accountId, players, CURRENT_SEASON) as { tier: number; points: number; peak_tier: number; games: number } | undefined;
+    const r = await db.prepare('SELECT * FROM rank_profiles WHERE account_id = ? AND players = ? AND season_id = ?').get(accountId, players, CURRENT_SEASON) as { tier: number; points: number; peak_tier: number; games: number } | undefined;
     const tier = r?.tier ?? 0;
     out[players] = { tier, tierName: TIERS[tier].name, points: r?.points ?? 0, promoteAt: Number.isFinite(TIERS[tier].promoteAt) ? TIERS[tier].promoteAt : null, peak: TIERS[r?.peak_tier ?? 0].name, games: r?.games ?? 0 };
   }
@@ -155,21 +155,21 @@ export function rankInfo(db: DB, accountId: number) {
 }
 
 /** 他プレイヤー向け公開プロフィール（公開設定を反映） */
-export function publicProfile(db: DB, target: Account, viewerId: number | null) {
-  const p = getProfile(db, target.id);
+export async function publicProfile(db: DB, target: Account, viewerId: number | null) {
+  const p = await getProfile(db, target.id);
   const v = p.visibility;
   const isSelf = viewerId === target.id;
   const res: Record<string, unknown> = {
     publicId: target.public_id, name: target.display_name, mainCharacterId: p.main_character_id, mainCostumeId: p.main_costume_id,
     favoriteIds: p.favorite_ids, supportIds: p.support_ids, titleId: p.title_id, frameId: p.frame_id, backgroundId: p.background_id,
-    ranks: rankInfo(db, target.id), createdAt: target.created_at,
+    ranks: await rankInfo(db, target.id), createdAt: target.created_at,
   };
   if (v.bio || isSelf) res.bio = p.bio;
   if (v.stats || isSelf) {
-    res.stats = db.prepare('SELECT COUNT(*) AS games, AVG(rank) AS avgRank FROM match_players WHERE account_id = ? AND rank IS NOT NULL').get(target.id);
+    res.stats = await db.prepare('SELECT COUNT(*) AS games, AVG(rank) AS "avgRank" FROM match_players WHERE account_id = ? AND rank IS NOT NULL').get(target.id);
   }
-  if (v.characters || isSelf) res.characters = (db.prepare("SELECT item_id FROM inventory WHERE account_id = ? AND item_type = 'character'").all(target.id) as { item_id: string }[]).map((x) => x.item_id);
-  if (v.lastLogin || isSelf) res.lastLoginAt = (db.prepare('SELECT last_login_at FROM accounts WHERE id = ?').get(target.id) as { last_login_at: number }).last_login_at;
+  if (v.characters || isSelf) res.characters = (await db.prepare("SELECT item_id FROM inventory WHERE account_id = ? AND item_type = 'character'").all(target.id) as { item_id: string }[]).map((x) => x.item_id);
+  if (v.lastLogin || isSelf) res.lastLoginAt = (await db.prepare('SELECT last_login_at FROM accounts WHERE id = ?').get(target.id) as { last_login_at: number }).last_login_at;
   return res;
 }
 

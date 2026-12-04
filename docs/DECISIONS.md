@@ -42,6 +42,8 @@
 | D-036 | CPU戦の重複開始 | 対局中は新規作成を409で拒否。UIは進行中の対局へ復帰させる | 多重対局防止 |
 | D-037 | 対局画面 | 遠近感のある3D卓（CSS perspective）・中央情報ボックス・席方向に回転した河・絵柄牌（筒子/索子はオリジナルSVG）。初期卓色は青（migration 2 で既存ユーザーにも付与） | ユーザー要望（参考画像のレイアウト） |
 | D-038 | 公開環境 | Render 無料プラン（singapore, Node 22.22）。DBはインスタンス内SQLiteのため再デプロイ・スリープ復帰でデータ消失 | 試遊用。本番は永続ディスク/外部DBが必要 |
+| D-039 | データベース | SQLite → PostgreSQL（Supabase）。既存プロジェクトの他アプリ（public スキーマ）と分離するため専用スキーマ `mahjong` と専用ロール `mahjong_app`（mahjong スキーマのみ USAGE/CREATE）を使用。DB層は async 化し、テストは PGlite。CC記帳はアカウント行ロック（FOR UPDATE）で同時二重消費を防止 | ユーザー指定（データ管理は Supabase） |
+| D-040 | 中継サーバー | Cloudflare Worker（静的配信）+ 単一 Durable Object `Hub`（API・WebSocket・対局ルームをメモリ保持）。対局中のDO退避時は対局が失われる（終局データのみ永続） | ユーザー指定（中継は Cloudflare） |
 
 ## 仕様上の矛盾・注意点
 - 5.5 初期キャラクター案は「38人」と記載されるが、列挙を数えると40人。40人で実装（`apps/server/src/config/catalog.ts` の validateCatalog で検証）。

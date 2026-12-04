@@ -1,0 +1,73 @@
+import { DurableObject } from 'cloudflare:workers';
+import { bufferedSocket, createCore } from '../../server/src/core.js';
+import { openPostgres } from '../../server/src/db/postgres.js';
+
+export interface Env {
+  HUB: DurableObjectNamespace<Hub>;
+  ASSETS: Fetcher;
+  /** Supabase 接続文字列（wrangler secret） */
+  DATABASE_URL: string;
+  ADMIN_NAMES?: string;
+  /** DB 接続プール上限（既定 5） */
+  DB_POOL_MAX?: string;
+}
+
+type Core = ReturnType<typeof createCore>;
+
+/** エントリ: 静的ファイルは Assets、API と WebSocket は単一の Hub Durable Object へ中継 */
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {
+      const stub = env.HUB.get(env.HUB.idFromName('hub'));
+      return stub.fetch(req);
+    }
+    return env.ASSETS.fetch(req);
+  },
+} satisfies ExportedHandler<Env>;
+
+/** 対局ルーム・WebSocket 接続・マッチングを保持するサーバー権威のハブ */
+export class Hub extends DurableObject<Env> {
+  private core: Promise<Core> | null = null;
+
+  private getCore(): Promise<Core> {
+    if (!this.core) {
+      if (!this.env.DATABASE_URL) throw new Error('DATABASE_URL is not configured');
+      const adminNames = (this.env.ADMIN_NAMES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+      // DATABASE_URL は `|` 区切りで複数候補を指定可（Supabase プーラーのホスト違いに対応）。最初に接続できたものを使う
+      const urls = this.env.DATABASE_URL.split('|').map((s) => s.trim()).filter(Boolean);
+      const max = Number(this.env.DB_POOL_MAX ?? 5) || 5;
+      this.core = (async () => {
+        let last: unknown;
+        for (const url of urls) {
+          try { return createCore({ db: await openPostgres(url, { max }), adminNames }); } catch (e) { last = e; console.error('db candidate failed', (e as Error).message); }
+        }
+        throw last;
+      })();
+      this.core.catch(() => { this.core = null; });
+    }
+    return this.core;
+  }
+
+  override async fetch(req: Request): Promise<Response> {
+    let core: Core;
+    try { core = await this.getCore(); } catch (e) {
+      console.error('db init failed', (e as Error).message);
+      return Response.json({ error: { code: 'unavailable', message: 'サーバーの準備中です。時間をおいて再試行してください。' } }, { status: 503 });
+    }
+    const url = new URL(req.url);
+    if (url.pathname === '/ws') {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      server.accept();
+      const b = bufferedSocket({ send: (d) => server.send(d), close: () => server.close(), isOpen: () => server.readyState === WebSocket.OPEN });
+      server.addEventListener('message', (e) => { if (typeof e.data === 'string' && e.data.length <= 16 * 1024) b.message(e.data); });
+      server.addEventListener('close', () => b.closed());
+      server.addEventListener('error', () => b.closed());
+      void core.handleSocket(b.sock, url.searchParams.get('token')).catch((e) => { console.error(e); server.close(); });
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    return core.handleApi(req, req.headers.get('cf-connecting-ip') ?? '');
+  }
+}
