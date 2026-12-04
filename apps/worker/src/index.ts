@@ -23,7 +23,11 @@ export default {
     if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {
       // DB（Supabase ソウル）に近いアジア太平洋に配置。旧 'hub'（米国に作成済み）は使わない
       const stub = env.HUB.get(env.HUB.idFromName('hub-apac'), { locationHint: 'apac' });
-      return stub.fetch(req);
+      const r = await stub.fetch(req);
+      if (r.webSocket) return r;
+      const out = new Response(r.body, r);
+      out.headers.set('x-edge-colo', String((req as any).cf?.colo ?? '?'));
+      return out;
     }
     return env.ASSETS.fetch(req);
   },
@@ -71,6 +75,18 @@ export class Hub extends DurableObject<Env> {
       void core.handleSocket(b.sock, url.searchParams.get('token')).catch((e) => { console.error(e); server.close(); });
       return new Response(null, { status: 101, webSocket: client });
     }
-    return core.handleApi(req, req.headers.get('cf-connecting-ip') ?? '');
+    const t0 = Date.now();
+    const res = await core.handleApi(req, req.headers.get('cf-connecting-ip') ?? '');
+    // 計測用: サーバー内処理時間と Hub の稼働拠点
+    const out = new Response(res.body, res);
+    out.headers.set('server-timing', `app;dur=${Date.now() - t0}`);
+    out.headers.set('x-hub-colo', await this.colo());
+    return out;
+  }
+
+  private coloP: Promise<string> | null = null;
+  private colo(): Promise<string> {
+    this.coloP ??= fetch('https://cloudflare.com/cdn-cgi/trace').then((r) => r.text()).then((t) => /colo=(\w+)/.exec(t)?.[1] ?? '?').catch(() => '?');
+    return this.coloP;
   }
 }
