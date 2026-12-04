@@ -195,6 +195,8 @@ export class GameRoom {
       players: this.seats.map((s) => ({ name: s.name, publicId: s.publicId, characterId: s.characterId, costumeId: s.costumeId, isCpu: !!s.cpu, cpu: s.cpu, connected: s.cpu ? true : s.connected })),
       view,
       finished: this.finished,
+      startedAt: this.startedAt,
+      endedAt: this.endedAt,
       final: this.game.final,
     };
   }

@@ -1,0 +1,102 @@
+import { useEffect, useState } from 'preact/hooks';
+import { api, call, catalog, newKey, refreshMe, settings, sfx, showToast } from '../api';
+import { Chara, Modal, Seg } from '../components/ui';
+import { useInventory } from './Collection';
+
+const RAR_ORDER = ['LR', 'UR', 'SSR', 'SR', 'R', 'N'];
+
+export function Shop() {
+  const cat = catalog.value;
+  const [tab, setTab] = useState<'gacha' | 'shop' | 'exchange'>('gacha');
+  const { inv, owns, reload } = useInventory();
+  const [state, setState] = useState<any>(null);
+  const [rates, setRates] = useState<any>(null);
+  const [results, setResults] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<{ label: string; run: () => void } | null>(null);
+  const loadState = () => call(api('/api/gacha/state')).then((s) => s && setState(s));
+  useEffect(() => { void loadState(); }, []);
+  if (!inv || !state) return <div class="page">読み込み中…</div>;
+
+  const pull = async (bannerId: string, count: 1 | 10, free = false) => {
+    setBusy(true);
+    const r = await call(api('/api/gacha/pull', { bannerId, count, free, idempotencyKey: newKey() }));
+    setBusy(false);
+    if (r) { setResults(r.results); sfx('win'); void refreshMe(); void reload(); void loadState(); }
+  };
+  const buy = (type: string, id: string, price: number, name: string) => setConfirm({
+    label: `${name} を ${price.toLocaleString()} CC で購入しますか？`,
+    run: async () => { if (await call(api('/api/shop/buy', { itemType: type, itemId: id, idempotencyKey: newKey() }))) { showToast('購入しました'); void refreshMe(); void reload(); } },
+  });
+  const nameOf = (b: any, id: string) => (b.kind === 'character' ? cat.characters.find((c: any) => c.id === id)?.name : (() => { const c = cat.costumes.find((x: any) => x.id === id); return `${cat.characters.find((x: any) => x.id === c?.characterId)?.name}「${c?.name}」`; })());
+
+  return (
+    <div class="page">
+      <div class="row" style={{ marginBottom: 10 }}>
+        <Seg value={tab} options={[['gacha', '募集（ガチャ）'], ['shop', 'ショップ'], ['exchange', '交換所']]} onChange={setTab} />
+        <span class="spacer" /><span class="cc">交換P {inv.ep.toLocaleString()}</span>
+      </div>
+      <p class="muted">CC（クロニクルコイン）はプレイで獲得する唯一の通貨です。現金での購入・換金・譲渡はできません。</p>
+      {tab === 'gacha' && cat.banners.map((b: any) => {
+        const pool = state.pools.find((p: any) => p.pool === b.pool) ?? { since_lr: 0, since_ur: 0 };
+        const freeUsed = state.freeUsed.includes(b.id);
+        return (
+          <div class="panel" style={{ background: 'linear-gradient(135deg,#3b2470,#1a1f5c)' }}>
+            <div class="row"><h2 style={{ margin: 0 }}>{b.name}</h2><span class="spacer" /><button class="btn small" onClick={() => setRates(b)}>提供割合</button></div>
+            <p class="muted">開催期間: {b.startAt} 〜 {b.endAt ?? '常設'} ／ 10回募集の最後の1枠は{b.kind === 'character' ? 'SSR' : 'SSR'}以上確定</p>
+            <p class="muted">天井: {b.pity.ur ? `UR以上 ${b.pity.ur}回（あと${b.pity.ur - pool.since_ur}回）` : ''}{b.pity.lr ? ` ／ LR ${b.pity.lr}回（あと${b.pity.lr - pool.since_lr}回）` : ''}（天井カウントは開催終了後も引き継がれます）</p>
+            <div class="row">
+              {b.freeDaily && <button class="btn primary" disabled={busy || freeUsed} onClick={() => pull(b.id, 1, true)}>{freeUsed ? '本日の無料募集済み' : '無料で1回募集'}</button>}
+              <button class="btn" disabled={busy} onClick={() => setConfirm({ label: `${b.costSingle} CC で1回募集しますか？`, run: () => pull(b.id, 1) })}>1回募集 {b.costSingle} CC</button>
+              <button class="btn primary" disabled={busy} onClick={() => setConfirm({ label: `${b.costTen} CC で10回募集しますか？`, run: () => pull(b.id, 10) })}>10回募集 {b.costTen} CC</button>
+            </div>
+          </div>
+        );
+      })}
+      {tab === 'shop' && (
+        <>
+          <div class="panel"><h2>キャラクター（直接交換）</h2><div class="grid">
+            {cat.characters.map((c: any) => <div><Chara id={c.id} h={120} locked={!owns('character', c.id)} />
+              {owns('character', c.id) ? <span class="chip ok">所持</span> : <button class="btn small" onClick={() => buy('character', c.id, cat.prices.character[c.rarity], c.name)}>{cat.prices.character[c.rarity].toLocaleString()} CC</button>}</div>)}
+          </div></div>
+          <div class="panel"><h2>衣装</h2><div class="grid">
+            {cat.costumes.filter((c: any) => c.acquisition === 'gacha' || c.acquisition === 'shop').map((c: any) => {
+              const ch = cat.characters.find((x: any) => x.id === c.characterId);
+              return <div class="panel"><b>{ch.name}「{c.name}」</b> <span class={`rar ${c.rarity}`}>{c.rarity}</span><br />
+                {owns('costume', c.id) ? <span class="chip ok">所持</span> : !owns('character', c.characterId) ? <span class="muted">キャラ未所持</span> : <button class="btn small" onClick={() => buy('costume', c.id, cat.prices.costume[c.rarity], c.name)}>{cat.prices.costume[c.rarity].toLocaleString()} CC</button>}</div>;
+            })}
+          </div></div>
+          <div class="panel"><h2>装飾・スタンプ</h2><div class="grid">
+            {cat.cosmetics.filter((c: any) => !c.initial).map((c: any) => <div class="panel" style={{ background: c.color ? `linear-gradient(135deg, ${c.color}, #1a1f5c)` : undefined }}><b>{c.name}</b><br />
+              {owns(c.type, c.id) ? <span class="chip ok">所持</span> : <button class="btn small" onClick={() => buy(c.type, c.id, c.price, c.name)}>{c.price.toLocaleString()} CC</button>}</div>)}
+          </div></div>
+        </>
+      )}
+      {tab === 'exchange' && (
+        <div class="panel"><h2>交換所（重複交換ポイント）</h2>
+          <p class="muted">ガチャで重複したキャラクター・衣装は交換ポイントに変換されます（N100 / R200 / SR400 / SSR800 / UR1500 / LR2500）。</p>
+          <div class="grid">{cat.characters.filter((c: any) => !owns('character', c.id)).map((c: any) => <div><Chara id={c.id} h={120} />
+            <button class="btn small" disabled={inv.ep < cat.prices.exchange[c.rarity]} onClick={() => setConfirm({ label: `${c.name} を交換P ${cat.prices.exchange[c.rarity]} で交換しますか？`, run: async () => { if (await call(api('/api/exchange', { characterId: c.id }))) { showToast('交換しました'); void reload(); } } })}>{cat.prices.exchange[c.rarity]} P</button></div>)}</div>
+        </div>
+      )}
+      {confirm && <Modal title="確認" onClose={() => setConfirm(null)}><p>{confirm.label}</p><div class="row"><button class="btn primary" onClick={() => { confirm.run(); setConfirm(null); }}>はい</button><button class="btn" onClick={() => setConfirm(null)}>キャンセル</button></div></Modal>}
+      {rates && <Modal title={`提供割合：${rates.name}`} onClose={() => setRates(null)}>
+        <table class="stats"><tr><th>レアリティ</th><th>通常枠</th><th>確定枠（10回目）</th></tr>
+          {RAR_ORDER.filter((r) => rates.rates[r] !== undefined).map((r) => <tr><td class={`rar ${r}`}>{r}</td><td>{rates.rates[r]}%</td><td>{rates.guaranteedRates[r] ?? 0}%</td></tr>)}</table>
+        <h3>個別の提供割合</h3>
+        <table class="stats">{rates.items.map((it: any) => <tr><td class={`rar ${it.rarity}`}>{it.rarity}</td><td>{nameOf(rates, it.itemId)}</td><td>{it.rate.toFixed(3)}%</td><td class="muted">{it.guaranteedRate ? `確定枠 ${it.guaranteedRate.toFixed(3)}%` : ''}</td></tr>)}</table>
+        <p class="muted">天井到達時はUR以上（UR:LR = 通常枠の比率）またはLRが確定します。表示確率はサーバーの抽選設定と同一です。</p>
+      </Modal>}
+      {results && <Modal title="募集結果" onClose={() => setResults(null)}>
+        <div class="grid">{results.map((r, i) => {
+          const b = cat.banners.find((x: any) => x.kind === (cat.characters.some((c: any) => c.id === r.itemId) ? 'character' : 'costume'));
+          const charId = b.kind === 'character' ? r.itemId : cat.costumes.find((c: any) => c.id === r.itemId)?.characterId;
+          return <div style={{ animation: settings.value.reduceMotion ? undefined : `pop .3s ${i * 0.08}s both` }}>
+            <Chara id={charId} costumeId={b.kind === 'costume' ? r.itemId : undefined} h={130} />
+            <div class="row" style={{ fontSize: 12 }}><span class={`rar ${r.rarity}`}>{r.rarity}</span>{r.isNew ? <span class="chip ok">NEW</span> : <span class="muted">+{r.points}P</span>}</div>
+          </div>;
+        })}</div>
+      </Modal>}
+    </div>
+  );
+}
