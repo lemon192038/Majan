@@ -81,36 +81,56 @@ export function isAgari(counts: number[], closed: boolean): boolean {
   return isChiitoi(counts) || isKokushi(counts);
 }
 
-/** 通常形の向聴数。calledMelds = 副露(暗槓含む)数 */
-export function regularShanten(counts: number[], calledMelds = 0): number {
-  const c = counts.slice();
-  let best = 8;
+type Opt = number; // m*100 + t*10 + p
+const suitMemo = new Map<number, Opt[]>();
+
+/** 数牌1色(9種)の (面子, 搭子, 雀頭) の組み合わせ候補（メモ化） */
+function suitOptions(c: number[], off: number): Opt[] {
+  let key = 0;
+  for (let i = 0; i < 9; i++) key = key * 5 + c[off + i];
+  const hit = suitMemo.get(key);
+  if (hit) return hit;
+  const a = c.slice(off, off + 9);
+  const set = new Set<Opt>();
   const scan = (i: number, m: number, t: number, p: number) => {
-    while (i < NUM_KINDS && c[i] === 0) i++;
-    if (i >= NUM_KINDS) {
-      const mm = m + calledMelds;
-      const tt = Math.min(t, 4 - mm);
-      const s = 8 - 2 * mm - tt - p;
-      if (s < best) best = s;
-      return;
-    }
-    if (best === -1) return;
-    if (c[i] >= 3) { c[i] -= 3; scan(i, m + 1, t, p); c[i] += 3; }
-    const num = i < 27 ? i % 9 : 9;
-    if (num <= 6 && c[i + 1] > 0 && c[i + 2] > 0) {
-      c[i]--; c[i + 1]--; c[i + 2]--; scan(i, m + 1, t, p); c[i]++; c[i + 1]++; c[i + 2]++;
-    }
-    if (c[i] >= 2) {
-      c[i] -= 2;
-      if (p === 0) scan(i, m, t, 1);
-      scan(i, m, t + 1, p);
-      c[i] += 2;
-    }
-    if (num <= 7 && c[i + 1] > 0) { c[i]--; c[i + 1]--; scan(i, m, t + 1, p); c[i]++; c[i + 1]++; }
-    if (num <= 6 && c[i + 2] > 0) { c[i]--; c[i + 2]--; scan(i, m, t + 1, p); c[i]++; c[i + 2]++; }
-    const save = c[i]; c[i] = 0; scan(i + 1, m, t, p); c[i] = save;
+    while (i < 9 && a[i] === 0) i++;
+    if (i >= 9) { set.add(m * 100 + t * 10 + p); return; }
+    if (a[i] >= 3) { a[i] -= 3; scan(i, m + 1, t, p); a[i] += 3; }
+    if (i <= 6 && a[i + 1] > 0 && a[i + 2] > 0) { a[i]--; a[i + 1]--; a[i + 2]--; scan(i, m + 1, t, p); a[i]++; a[i + 1]++; a[i + 2]++; }
+    if (a[i] >= 2) { a[i] -= 2; if (p === 0) scan(i, m, t, 1); scan(i, m, t + 1, p); a[i] += 2; }
+    if (i <= 7 && a[i + 1] > 0) { a[i]--; a[i + 1]--; scan(i, m, t + 1, p); a[i]++; a[i + 1]++; }
+    if (i <= 6 && a[i + 2] > 0) { a[i]--; a[i + 2]--; scan(i, m, t + 1, p); a[i]++; a[i + 2]++; }
+    const save = a[i]; a[i] = 0; scan(i + 1, m, t, p); a[i] = save;
   };
   scan(0, 0, 0, 0);
+  // 支配される候補を除去
+  const all = [...set];
+  const res = all.filter((x) => !all.some((y) => y !== x && Math.floor(y / 100) >= Math.floor(x / 100) && Math.floor(y / 10) % 10 >= Math.floor(x / 10) % 10 && y % 10 === x % 10));
+  suitMemo.set(key, res);
+  return res;
+}
+
+function honorOptions(c: number[]): Opt[] {
+  let m = 0, pairs = 0, trip = false;
+  for (let k = 27; k < 34; k++) { if (c[k] >= 3) { m++; trip = true; } else if (c[k] === 2) pairs++; }
+  const out: Opt[] = [m * 100 + pairs * 10];
+  if (pairs > 0) out.push(m * 100 + (pairs - 1) * 10 + 1);
+  else if (trip) out.push((m - 1) * 100 + 1);
+  return out;
+}
+
+/** 通常形の向聴数。calledMelds = 副露(暗槓含む)数 */
+export function regularShanten(counts: number[], calledMelds = 0): number {
+  const groups = [suitOptions(counts, 0), suitOptions(counts, 9), suitOptions(counts, 18), honorOptions(counts)];
+  let best = 8;
+  for (const a of groups[0]) for (const b of groups[1]) for (const c of groups[2]) for (const d of groups[3]) {
+    const p = (a % 10) + (b % 10) + (c % 10) + (d % 10);
+    if (p > 1) continue;
+    const m = Math.floor(a / 100) + Math.floor(b / 100) + Math.floor(c / 100) + Math.floor(d / 100) + calledMelds;
+    const t = (Math.floor(a / 10) % 10) + (Math.floor(b / 10) % 10) + (Math.floor(c / 10) % 10) + (Math.floor(d / 10) % 10);
+    const s = 8 - 2 * m - Math.min(t, 4 - m) - p;
+    if (s < best) best = s;
+  }
   return best;
 }
 
