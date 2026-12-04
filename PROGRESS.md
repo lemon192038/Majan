@@ -35,7 +35,15 @@
   - ミッション/ログボ・学習モード16章+クイズ・設定（文字サイズ/演出軽減/打牌操作/補助/音量）・ヘルプ/規約/プライバシー・お知らせ・イベント・管理画面
   - Playwright スモーク（iPad横 1180x820）: 登録→全画面遷移→CPU戦を終局まで進行→履歴・牌譜再生・分析5タブ表示、コンソールエラーなし
 - 対局画面リニューアル: 3D卓・中央情報（局/残り枚数/各家点数・風・リーチ棒）・席方向の河・相手手牌（立て牌）・キャラ肖像・ドラ/本場/供託HUD・大きなカウントダウン・対局内設定・絵柄牌
-- 試遊サイト: https://mahjong-chronicle.onrender.com （Render無料・ブランチ claude/friendly-ptolemy-mz1fof 自動デプロイ）
+- 試遊サイト（暫定）: https://mahjong-chronicle.onrender.com （Render無料・PGlite・再起動でデータ消失。Cloudflare 公開後に停止予定）
+- 本番構成の移行（Cloudflare + Supabase）
+  - DB: PostgreSQL 化（async DB層、pg-migrations、テストは PGlite で78件成功）。CC記帳は行ロックで同時二重消費防止
+  - Supabase: 既存プロジェクト uklbcwwyaiypfcaqbnqi に専用スキーマ `mahjong`・専用ロール `mahjong_app` を作成済み（他アプリの public には権限なし）。テーブルは初回起動時に自動マイグレーション
+  - Cloudflare: `apps/worker`（Worker + Durable Object Hub）。ローカル `wrangler dev` + PGlite(TCP) で登録→CPU戦終局→報酬→牌譜/分析まで動作確認済み
+  - **未完: 本番デプロイ**（Cloudflare API トークンが無効と応答 → 再発行待ち）
+    - 手順: `cd apps/worker && npx wrangler deploy` → `npx wrangler secret put DATABASE_URL`（Supabase 接続文字列。`|` 区切りで複数候補可）→ `/api/health` 確認
+    - 接続先候補: プーラー aws-1/aws-0-ap-northeast-2（ユーザー名 `mahjong_app.<ref>`, 5432, sslmode=require）または db.<ref>.supabase.co
+    - DBパスワードはセッションのスクラッチにのみ保存（リポジトリ外）。新セッションでは `ALTER ROLE mahjong_app PASSWORD ...` で再設定が必要
 
 ## 未実装・未検証
 - 大会・期間限定イベント戦（画面は「準備中」表示のみ）
