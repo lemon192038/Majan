@@ -19,7 +19,7 @@ export function History() {
         <div class="panel">
           <div class="row"><b>{MODE[m.mode]}</b><span>{m.players === 4 ? '四麻' : '三麻'}{m.length === 'tonpuu' ? '東風' : '東南'}</span><span class="muted">{fmtDate(m.started_at)}</span><span class="spacer" />
             <b class={m.rank === 1 ? 'ok' : ''}>{m.rank}位</b><span>{m.final_points.toLocaleString()}点（{m.final_score > 0 ? '+' : ''}{m.final_score}）</span></div>
-          <div class="row muted" style={{ fontSize: 13 }}>{m.players.map((p: any) => `${p.rank}位 ${p.display_name} ${p.final_points}`).join(' / ')}</div>
+          <div class="row muted" style={{ fontSize: 13 }}>{m.seats.map((p: any) => `${p.rank}位 ${p.display_name} ${p.final_points}`).join(' / ')}</div>
           <div class="row" style={{ marginTop: 6 }}><button class="btn small" onClick={() => go(`/replay/${m.id}`)}>牌譜</button><button class="btn small" onClick={() => go(`/replay/${m.id}/analysis`)}>分析</button></div>
         </div>
       ))}

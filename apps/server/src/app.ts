@@ -121,7 +121,7 @@ export function createApp(opts: AppOptions) {
 
   route('GET', '/api/matches', true, (c) => {
     const rows = db.prepare(`SELECT m.id, m.mode, m.players, m.length, m.started_at, m.ended_at, mp.seat, mp.rank, mp.final_points, mp.final_score FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE mp.account_id = ? AND m.status = 'finished' ORDER BY m.started_at DESC LIMIT 50`).all(need(c).id) as { id: string }[];
-    return rows.map((r) => ({ ...r, players: db.prepare('SELECT seat, display_name, character_id, rank, final_points, final_score, cpu_config FROM match_players WHERE match_id = ? ORDER BY seat').all(r.id) }));
+    return rows.map((r) => ({ ...r, seats: db.prepare('SELECT seat, display_name, character_id, rank, final_points, final_score, cpu_config FROM match_players WHERE match_id = ? ORDER BY seat').all(r.id) }));
   });
   const participantReplay = (c: Ctx) => {
     const me = need(c);

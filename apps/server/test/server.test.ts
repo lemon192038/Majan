@@ -194,6 +194,8 @@ describe('対局（サーバー権威）', () => {
     expect(rewards.cc).toBe(30);
     const hist = await api('/api/matches', { token: u.token });
     expect(hist.data[0].id).toBe(matchId);
+    expect(hist.data[0].players).toBe(4);
+    expect(hist.data[0].seats).toHaveLength(4);
     const rep = await api(`/api/replays/${matchId}`, { token: u.token });
     expect(rep.data.verified).toBe(true);
     expect(rep.data.record.cpuReasons.length).toBeGreaterThan(0);
