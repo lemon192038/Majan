@@ -101,16 +101,44 @@ const WORLD_BG: Record<string, string> = {
 };
 const RC: Record<string, string> = { N: '#9aa0aa', R: '#4cc36a', SR: '#4a90ff', SSR: '#b06bff', UR: '#f1c232', LR: '#fff' };
 
-/** キャラクター表示（イラスト未作成のためプレースホルダー。差し替え可能） */
+/** 立ち絵のあるキャラ（docs/assets/character_sheet.jpg から scripts/crop_characters.py で生成） */
+const ART = new Set('rino misaki yui ren noa yuma amane mio philia lisette albert mireille celestia nox elsia asteria kohaku chiyo momiji hayate tamamo shion amaterasu airi no07 rei seraphim meru victoria pipi edgar luciela veronica evangeline lucien'.split(' '));
+export const hasArt = (id: string) => ART.has(id);
+const BASE = (import.meta as any).env?.BASE_URL ?? '/';
+export const artUrl = (id: string, face = false) => `${BASE}chars/${id}${face ? '_face' : ''}.webp`;
+
+/** 立ち絵が未作成のキャラ用の補完イラスト（世界観色のシルエット＋属性） */
+function Silhouette(p: { id: string; face?: boolean }) {
+  const c = charById(p.id);
+  return (
+    <svg class="silhouette" viewBox={p.face ? '20 6 60 60' : '0 0 100 300'} preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+      <defs><linearGradient id={`sg-${p.id}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95" /><stop offset="1" stop-color="#fff" stop-opacity=".55" /></linearGradient></defs>
+      <g fill={`url(#sg-${p.id})`}>
+        <path d="M50 8c-15 0-24 11-24 26 0 9 3 16 8 21l-3 14c-5 3-14 5-20 10-4 4-5 12-5 22l2 70c1 6 5 9 10 9l4 100h18l6-80 4 80h18l4-100c5 0 9-3 10-9l2-70c0-10-1-18-5-22-6-5-15-7-20-10l-3-14c5-5 8-12 8-21 0-15-9-26-24-26z" />
+      </g>
+      <text x="50" y={p.face ? 42 : 150} text-anchor="middle" font-size={p.face ? 16 : 26} font-weight="800" fill="rgba(60,40,120,.75)">{c?.attribute ?? ''}</text>
+    </svg>
+  );
+}
+
+/** 立ち絵のみ（枠なし）。カットイン・結果画面用 */
+export function CharaArt(p: { id: string; class?: string }) {
+  return ART.has(p.id) ? <img class={`chara-art ${p.class ?? ''}`} src={artUrl(p.id)} alt={charById(p.id)?.name ?? ''} draggable={false} />
+    : <div class={`chara-art sil ${p.class ?? ''}`} style={{ background: WORLD_BG[charById(p.id)?.world ?? ''] ?? WORLD_BG['その他'] }}><Silhouette id={p.id} /></div>;
+}
+
+/** キャラクター表示。縦長の枠は立ち絵、正方形に近い枠は顔アイコン */
 export function Chara(p: { id: string; costumeId?: string; w?: number; h?: number; locked?: boolean; showName?: boolean; class?: string; onClick?: () => void; children?: ComponentChildren }) {
   const c = charById(p.id);
   if (!c) return <div class="chara" style={{ width: p.w, height: p.h }} />;
   const cos = p.costumeId ? costumeById(p.costumeId) : null;
   const special = cos && cos.acquisition !== 'default';
+  const face = !!(p.w && p.h && p.h / p.w < 1.5);
   return (
-    <div class={`chara ${c.rarity} ${p.locked ? 'locked' : ''} ${p.class ?? ''}`} onClick={p.onClick}
+    <div class={`chara ${c.rarity} ${p.locked ? 'locked' : ''} ${face ? 'is-face' : 'is-full'} ${p.class ?? ''}`} onClick={p.onClick}
       style={{ width: p.w, height: p.h, '--rc': RC[c.rarity], '--bg': WORLD_BG[c.world] ?? WORLD_BG['その他'] } as any} role="img" aria-label={c.name}>
-      <div class="face" style={{ fontSize: p.h ? Math.max(14, p.h * 0.32) : undefined }}>{c.name.slice(0, 1)}{special ? '✦' : ''}</div>
+      {ART.has(c.id) ? <img class="art" src={artUrl(c.id, face)} alt="" loading="lazy" draggable={false} /> : <Silhouette id={c.id} face={face} />}
+      {special && <div class="cos-mark" title={cos.name}>✦</div>}
       {p.children}
       {p.showName !== false && <div class="nm"><span class={`rar ${c.rarity}`}>{c.rarity}</span> {c.name}{special ? `（${cos.name}）` : ''}</div>}
     </div>

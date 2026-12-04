@@ -20,7 +20,7 @@ export interface SeatInfo {
 export interface Listener { accountId: number | null; send: (msg: unknown) => void; blocked?: Set<number> }
 
 export interface RoomTiming { turnMs: number; callMs: number; awayMs: number; cpuMinMs: number; cpuMaxMs: number; roundEndMs: number }
-export const DEFAULT_TIMING: RoomTiming = { turnMs: 20000, callMs: 10000, awayMs: 3000, cpuMinMs: 500, cpuMaxMs: 1100, roundEndMs: 6000 };
+export const DEFAULT_TIMING: RoomTiming = { turnMs: 20000, callMs: 10000, awayMs: 3000, cpuMinMs: 500, cpuMaxMs: 1100, roundEndMs: 8500 };
 
 export interface ChatEntry { seat: number | null; name: string; accountId: number | null; type: string; content: string; at: number }
 

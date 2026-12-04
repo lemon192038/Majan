@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { countsOf, kindOf, waits, shanten } from '@mc/engine';
 import { api, call, catalog, me, onWs, settings, sfx, showToast, watchMatch, wsSend, wsStatus, refreshMe, saveSettings } from '../api';
 import { go } from '../nav';
-import { Chara, Modal, Seg, Tile, tileName, isRedTile } from '../components/ui';
+import { Chara, CharaArt, Modal, Seg, Tile, tileName, isRedTile } from '../components/ui';
 
 const WIND = ['東', '南', '西', '北'];
 const ABORT: Record<string, string> = { kyuushu: '九種九牌', suufon: '四風連打', suucha: '四家立直', suukan: '四槓散了', sancha: '三家和' };
@@ -44,7 +44,7 @@ export function GameScreen(p: { matchId: string }) {
         offset.current = m.serverTime - Date.now();
         setSt((prev: any) => {
           if (prev && prev.decisionId !== m.decisionId) { setSel(null); setRiichiMode(false); setChoices(null); setConfirm(null); }
-          if (prev?.view.phase !== 'ended' && m.view.phase === 'ended') { setShowResult(true); if (m.view.result?.type === 'win') sfx('win'); }
+          if (prev?.view.phase !== 'ended' && m.view.phase === 'ended') setShowResult(true);
           return m;
         });
       }
@@ -155,6 +155,8 @@ export function GameScreen(p: { matchId: string }) {
   const S = Math.max(240, Math.min(box.w * 0.8, box.h * 1.1));
   const tw = S / 20;
   const ROT: Record<string, number> = { bottom: 0, right: -90, top: 180, left: 90 };
+  /** 回転した席でも牌の厚みが画面手前に見えるよう、影の向きを補正 */
+  const SXY: Record<string, [number, number]> = { bottom: [0, 1], right: [-1, 0], top: [0, -1], left: [1, 0] };
   const selfMeldTiles = me_.melds.reduce((x: number, m: any) => x + m.tiles.length, 0);
   const handW = Math.min(58, (window.innerWidth - 40) / (hand.length + 1 + selfMeldTiles * 0.75 + me_.melds.length * 0.3 + 0.5));
 
@@ -162,7 +164,7 @@ export function GameScreen(p: { matchId: string }) {
     const pl = v.players[s];
     const where = posName(s);
     return (
-      <div class="zone" style={{ transform: `rotate(${ROT[where]}deg)` }}>
+      <div class="zone" style={{ transform: `rotate(${ROT[where]}deg)`, '--sx': SXY[where][0], '--sy': SXY[where][1] } as any}>
         <div class={`z-label ${v.turn === s && v.phase !== 'ended' ? 'turn' : ''}`}><span class={`z-wind ${s === v.dealer ? 'dealer' : ''}`}>{WIND[pl.seatWind - 27]}</span><b>{v.points[s]}</b></div>
         {pl.riichi && <span class="riichi-stick z-stick" aria-label="リーチ" />}
         <div class="z-river"><River discards={pl.discards} players={players} /></div>
@@ -285,32 +287,93 @@ export function MeldView(p: { m: any; size?: 'sm' | 'xs'; players: number }) {
   );
 }
 
+const LIMIT_RANK: Record<string, number> = { '満貫': 1, '跳満': 2, '倍満': 3, '三倍満': 4, '数え役満': 5, '役満': 5 };
+
+/** 和了時のカットイン演出（ロン／ツモ） */
+function WinCutin(p: { st: any; w: any; onDone: () => void }) {
+  const { st, w } = p;
+  const info = st.players[w.seat];
+  const ron = w.from !== null;
+  useEffect(() => { sfx('win'); const t = setTimeout(p.onDone, 1800); return () => clearTimeout(t); }, []);
+  return (
+    <div class={`cutin ${ron ? 'ron' : 'tsumo'}`} onClick={p.onDone} role="alert" aria-label={`${info.name} ${ron ? 'ロン' : 'ツモ'}`}>
+      <div class="ci-rays" /><div class="ci-flash" />
+      <div class="ci-band"><CharaArt id={info.characterId} class="ci-art" /></div>
+      <div class="ci-word">{ron ? 'ロン' : 'ツモ'}</div>
+      <div class="ci-name">{info.name}</div>
+    </div>
+  );
+}
+
+function handValue(w: any, st: any) {
+  if (w.from !== null) return w.score.ron;
+  const n = st.rules.players;
+  return w.seat === st.view.dealer ? w.score.tsumoDealer * (n - 1) : w.score.tsumoDealer + w.score.tsumoNonDealer * (n - 2);
+}
+
 function RoundResult(p: { st: any; onClose: () => void }) {
   const { st } = p;
   const r = st.view.result;
+  const v = st.view;
+  const players = st.rules.players;
   const name = (s: number) => st.players[s].name;
+  const wins: any[] = r.type === 'win' ? r.wins : [];
+  const [idx, setIdx] = useState(0);
+  const [cut, setCut] = useState(wins.length > 0 && !settings.value.reduceMotion);
+  const next = () => { if (idx + 1 < wins.length) { setIdx(idx + 1); setCut(!settings.value.reduceMotion); } else p.onClose(); };
+  const deltas = (
+    <div class="wr-deltas">{r.deltas.map((d: number, s: number) => (
+      <div class="wr-d"><span class="nm">{name(s)}</span><b>{v.points[s].toLocaleString()}</b><span class={d > 0 ? 'ok' : d < 0 ? 'err' : 'muted'}>{d > 0 ? '+' : ''}{d.toLocaleString()}</span></div>))}</div>
+  );
+  if (wins.length) {
+    const w = wins[idx];
+    if (cut) return <WinCutin key={idx} st={st} w={w} onDone={() => setCut(false)} />;
+    const info = st.players[w.seat];
+    const rank = w.score.limit ? (LIMIT_RANK[w.score.limit] ?? 6) : 0;
+    const big = w.score.yakuman > 0 || rank >= 5;
+    const doras = Array.from({ length: 5 }, (_, i) => (i < v.doraIndicators.length ? <Tile kind={v.doraIndicators[i]} size="sm" /> : <Tile back size="sm" />));
+    const uras = Array.from({ length: 5 }, (_, i) => (i < w.uraIndicators.length ? <Tile kind={w.uraIndicators[i]} size="sm" /> : <Tile back size="sm" />));
+    return (
+      <div class="win-result" onClick={(e) => e.stopPropagation()}>
+        <div class="wr-bg" />
+        <div class="wr-left"><CharaArt id={info.characterId} class="wr-art" /><div class="wr-plate">{info.name}</div></div>
+        <div class="wr-main">
+          <div class="wr-hand">
+            {w.hand.filter((t: number) => t !== w.winTile).sort((a: number, b: number) => a - b).map((t: number) => <Tile id={t} players={players} />)}
+            {w.melds.map((m: any) => <MeldView m={m} players={players} />)}
+            <span class="wr-gap" /><Tile id={w.winTile} hint players={players} />
+            <span class={`wr-kind ${w.from === null ? 'tsumo' : 'ron'}`}>{[...(w.from === null ? 'ツモ' : 'ロン')].map((ch) => <span>{ch}</span>)}</span>
+          </div>
+          <div class="wr-dora"><span class="lbl">ドラ</span>{doras}<span class="lbl" style={{ marginLeft: 18 }}>裏ドラ</span>{uras}</div>
+          <div class="wr-body">
+            <ul class="wr-yaku">
+              {w.score.yaku.map((y: any, i: number) => <li style={{ animationDelay: `${0.25 + i * 0.12}s` }}><span>{y.name}</span><b>{y.yakuman ? (y.yakuman > 1 ? `${y.yakuman}倍役満` : '役満') : `${y.han}翻`}</b></li>)}
+              {w.score.dora > 0 && <li><span>ドラ</span><b>{w.score.dora}翻</b></li>}
+              {w.score.aka > 0 && <li><span>赤ドラ</span><b>{w.score.aka}翻</b></li>}
+              {w.score.ura > 0 && <li><span>裏ドラ</span><b>{w.score.ura}翻</b></li>}
+            </ul>
+            <div class={`wr-stamp r${rank}`}>{w.score.yakuman ? '役満' : w.score.limit ? w.score.limit.replace('数え役満', '役満') : <>{w.score.han}<small>翻</small><br />{w.score.fu}<small>符</small></>}</div>
+          </div>
+          <div class="wr-from muted">{w.from === null ? (w.seat === v.dealer ? `${w.score.tsumoDealer.toLocaleString()}点オール` : `${w.score.tsumoNonDealer.toLocaleString()}・${w.score.tsumoDealer.toLocaleString()}点`) : `${name(w.from)} から`}</div>
+          <div class="wr-points"><b>{handValue(w, st).toLocaleString()}</b><span>点</span></div>
+          {deltas}
+        </div>
+        {(big || rank >= 3) && <div class={`wr-title ${big ? 'big' : ''}`}>{w.score.limit}</div>}
+        <button class="btn primary wr-ok" onClick={next}>確認{wins.length > 1 ? `（${idx + 1}/${wins.length}）` : ''}</button>
+      </div>
+    );
+  }
   return (
     <div class="overlay" onClick={p.onClose}>
       <div class="result-box" onClick={(e) => e.stopPropagation()}>
-        {r.type === 'win' && r.wins.map((w: any) => (
-          <div class="panel">
-            <h2>{name(w.seat)} {w.from === null ? 'ツモ' : `ロン（${name(w.from)}から）`}</h2>
-            <div class="row" style={{ gap: 2 }}>{w.hand.filter((t: number) => t !== w.winTile).sort((a: number, b: number) => a - b).map((t: number) => <Tile id={t} size="sm" players={st.rules.players} />)}<span style={{ width: 8 }} /><Tile id={w.winTile} size="sm" hint players={st.rules.players} />
-              {w.melds.map((m: any) => <MeldView m={m} size="xs" players={st.rules.players} />)}</div>
-            <table class="stats">{w.score.yaku.map((y: any) => <tr><td>{y.name}</td><td>{y.yakuman ? (y.yakuman > 1 ? `${y.yakuman}倍役満` : '役満') : `${y.han}翻`}</td></tr>)}
-              {w.score.dora > 0 && <tr><td>ドラ</td><td>{w.score.dora}翻</td></tr>}{w.score.aka > 0 && <tr><td>赤ドラ</td><td>{w.score.aka}翻</td></tr>}{w.score.ura > 0 && <tr><td>裏ドラ</td><td>{w.score.ura}翻</td></tr>}</table>
-            {w.uraIndicators.length > 0 && <div class="row muted">裏ドラ表示: {w.uraIndicators.map((k: number) => <Tile kind={k} size="xs" />)}</div>}
-            <h3>{w.score.yakuman ? '' : `${w.score.fu}符 ${w.score.han}翻 `}{w.score.limit ?? ''} {w.from === null ? (w.seat === st.view.dealer ? `${w.score.tsumoDealer}点オール` : `${w.score.tsumoNonDealer}・${w.score.tsumoDealer}点`) : `${w.score.ron}点`}</h3>
-          </div>
-        ))}
         {r.type === 'exhaustive' && <div class="panel"><h2>流局</h2>
           <p>聴牌: {r.tenpai.map((t: boolean, s: number) => (t ? name(s) : null)).filter(Boolean).join('、') || 'なし'}</p>
           {r.nagashi.length > 0 && <p>流し満貫: {r.nagashi.map(name).join('、')}</p>}
-          {r.revealed.map((h: number[] | null, s: number) => h && <div class="row"><span style={{ width: 80 }}>{name(s)}</span>{[...h].sort((a, b) => a - b).map((t) => <Tile id={t} size="xs" players={st.rules.players} />)}</div>)}
+          {r.revealed.map((h: number[] | null, s: number) => h && <div class="row"><span style={{ width: 80 }}>{name(s)}</span>{[...h].sort((a, b) => a - b).map((t) => <Tile id={t} size="xs" players={players} />)}</div>)}
         </div>}
         {r.type === 'abortive' && <div class="panel"><h2>途中流局（{ABORT[r.abortReason]}）</h2></div>}
-        <table class="stats">{r.deltas.map((d: number, s: number) => <tr><td>{name(s)}</td><td>{st.view.points[s].toLocaleString()}</td><td class={d > 0 ? 'ok' : d < 0 ? 'err' : ''}>{d > 0 ? '+' : ''}{d}</td></tr>)}</table>
-        <p class="muted">まもなく次の局が始まります（タップで閉じる）</p>
+        {deltas}
+        <div class="row" style={{ justifyContent: 'flex-end', marginTop: 10 }}><button class="btn primary" onClick={p.onClose}>確認</button></div>
       </div>
     </div>
   );
@@ -332,7 +395,14 @@ function FinalResult(p: { st: any; rewards: any; analysis: any }) {
   return (
     <div class="overlay">
       <div class="result-box">
-        <h2 style={{ color: 'var(--gold2)' }}>対局終了</h2>
+        <div class="final-hero">
+          <CharaArt id={st.players[order[0].seat].characterId} class="fh-art" />
+          <div class="fh-text">
+            <div class="fh-top">{order[0].seat === mySeat ? '勝利！' : '対局終了'}</div>
+            <div class="fh-name">1位 {st.players[order[0].seat].name}</div>
+            <div class="fh-pts">{order[0].points.toLocaleString()}点</div>
+          </div>
+        </div>
         <table class="stats">
           <tr><th>順位</th><th>プレイヤー</th><th>点数</th><th>スコア</th></tr>
           {order.map((f: any) => (

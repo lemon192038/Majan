@@ -45,6 +45,9 @@
 | D-039 | データベース | SQLite → PostgreSQL（Supabase）。既存プロジェクトの他アプリ（public スキーマ）と分離するため専用スキーマ `mahjong` と専用ロール `mahjong_app`（mahjong スキーマのみ USAGE/CREATE）を使用。DB層は async 化し、テストは PGlite。CC記帳はアカウント行ロック（FOR UPDATE）で同時二重消費を防止 | ユーザー指定（データ管理は Supabase） |
 | D-040 | 中継サーバー | Cloudflare Worker（静的配信）+ 単一 Durable Object `Hub`（API・WebSocket・対局ルームをメモリ保持）。対局中のDO退避時は対局が失われる（終局データのみ永続） | ユーザー指定（中継は Cloudflare） |
 | D-041 | Supabase 接続 | Worker からは Cloudflare Hyperdrive 経由で接続（`HYPERDRIVE` binding を最優先、`DATABASE_URL` は予備）。直接接続は TLS 段階で切断され postgres.js が再接続ループしサブリクエスト上限を超えたため | 安定性・Cloudflare 推奨構成 |
+| D-042 | キャラ立ち絵 | ユーザー提供の立ち絵シート（docs/assets/character_sheet.jpg）から scripts/crop_characters.py で35人分を切り出し（apps/web/public/chars）。シートのSF枠は名札と人物の位置がずれているため外見と設定で対応付け。シートに無いクロノア・アリシア・ミカエル・ノヴァ・イリスは世界観色のシルエット（属性表示）で補完。背景自動除去は肌・白衣装が欠けるため不採用 | 素材の解像度・品質 |
+| D-043 | 和了演出 | ロン/ツモ時にカットイン（約1.8秒、タップでスキップ、視差効果を減らす設定で省略）→豪華結果画面。演出時間確保のため局終了後の待機を 6秒→8.5秒 | 演出の視認性 |
+| D-044 | 立体牌 | 牌は白い表面＋色付き背（2層の厚み）で表現。卓上の回転した席でも厚みが画面手前に見えるよう影方向を席ごとに補正 | 参照画像に合わせた見た目 |
 
 ## 仕様上の矛盾・注意点
 - 5.5 初期キャラクター案は「38人」と記載されるが、列挙を数えると40人。40人で実装（`apps/server/src/config/catalog.ts` の validateCatalog で検証）。
