@@ -6,7 +6,9 @@ export interface Env {
   HUB: DurableObjectNamespace<Hub>;
   ASSETS: Fetcher;
   /** Supabase 接続文字列（wrangler secret） */
-  DATABASE_URL: string;
+  DATABASE_URL?: string;
+  /** Cloudflare Hyperdrive（Supabase への接続プール。あれば最優先） */
+  HYPERDRIVE?: Hyperdrive;
   ADMIN_NAMES?: string;
   /** DB 接続プール上限（既定 5） */
   DB_POOL_MAX?: string;
@@ -32,10 +34,10 @@ export class Hub extends DurableObject<Env> {
 
   private getCore(): Promise<Core> {
     if (!this.core) {
-      if (!this.env.DATABASE_URL) throw new Error('DATABASE_URL is not configured');
+      if (!this.env.HYPERDRIVE && !this.env.DATABASE_URL) throw new Error('DATABASE_URL is not configured');
       const adminNames = (this.env.ADMIN_NAMES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
       // DATABASE_URL は `|` 区切りで複数候補を指定可（Supabase プーラーのホスト違いに対応）。最初に接続できたものを使う
-      const urls = this.env.DATABASE_URL.split('|').map((s) => s.trim()).filter(Boolean);
+      const urls = [this.env.HYPERDRIVE?.connectionString, ...(this.env.DATABASE_URL ?? '').split('|')].map((s) => (s ?? '').trim()).filter(Boolean);
       const max = Number(this.env.DB_POOL_MAX ?? 5) || 5;
       this.core = (async () => {
         let last: unknown;
