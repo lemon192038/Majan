@@ -60,14 +60,31 @@ async function createSession(db: DB, accountId: number): Promise<string> {
 }
 
 export async function logout(db: DB, token: string) {
+  sessionCache.delete(sha256(token));
   await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
 }
 
+/**
+ * セッション照合のメモリキャッシュ（サーバーは単一インスタンス: Node 1プロセス / Durable Object 1個）。
+ * DB 往復を省くため 60 秒保持。ログアウト・名前/権限/状態変更時は invalidateAccount で即時破棄する。
+ */
+const SESSION_CACHE_MS = 60_000;
+const sessionCache = new Map<string, { account: Account; until: number; expires: number }>();
+export function invalidateAccount(accountId: number) { for (const [k, v] of sessionCache) if (v.account.id === accountId) sessionCache.delete(k); }
+
 export async function accountByToken(db: DB, token: string | undefined | null): Promise<Account | null> {
   if (!token) return null;
-  const row = await db.prepare('SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?').get(sha256(token), Date.now()) as (Account & { password_hash?: string }) | undefined;
+  const key = sha256(token);
+  const now = Date.now();
+  const hit = sessionCache.get(key);
+  if (hit && hit.until > now && hit.expires > now) return { ...hit.account };
+  sessionCache.delete(key);
+  const row = await db.prepare('SELECT a.*, s.expires_at AS session_expires FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?').get(key, now) as (Account & { password_hash?: string; session_expires?: number }) | undefined;
   if (!row || row.status !== 'active') return null;
-  delete row.password_hash;
+  const expires = Number(row.session_expires);
+  delete row.password_hash; delete row.session_expires;
+  if (sessionCache.size > 5000) sessionCache.clear();
+  sessionCache.set(key, { account: { ...row }, until: now + SESSION_CACHE_MS, expires });
   return row;
 }
 
@@ -138,6 +155,7 @@ export async function updateProfile(db: DB, accountId: number, body: Record<stri
     const ex = await db.prepare('SELECT id FROM accounts WHERE display_name = ? AND id != ?').get(name, accountId);
     if (ex) throw err(409, 'name_taken', 'その名前は既に使われています。');
     await db.prepare('UPDATE accounts SET display_name = ? WHERE id = ?').run(name, accountId);
+    invalidateAccount(accountId);
   }
   await db.prepare(`UPDATE profiles SET main_character_id=?, main_costume_id=?, favorite_ids=?, support_ids=?, title_id=?, frame_id=?, background_id=?, tile_skin_id=?, table_id=?, bio=?, visibility=?, dm_policy=?, settings=?, updated_at=? WHERE account_id=?`)
     .run(p.main_character_id, p.main_costume_id, JSON.stringify(p.favorite_ids), JSON.stringify(p.support_ids), p.title_id, p.frame_id, p.background_id, p.tile_skin_id, p.table_id, p.bio, JSON.stringify(p.visibility), p.dm_policy, JSON.stringify(p.settings), Date.now(), accountId);

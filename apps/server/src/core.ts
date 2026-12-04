@@ -59,7 +59,7 @@ export function createCore(opts: CoreOptions) {
   // ---- 認証 ----
   route('POST', '/api/auth/register', false, async (c) => {
     const r = await acc.register(db, c.body.name, c.body.password);
-    if (opts.adminNames?.includes(r.account.display_name)) { await db.prepare("UPDATE accounts SET role = 'admin' WHERE id = ?").run(r.account.id); r.account.role = 'admin'; }
+    if (opts.adminNames?.includes(r.account.display_name)) { await db.prepare("UPDATE accounts SET role = 'admin' WHERE id = ?").run(r.account.id); r.account.role = 'admin'; acc.invalidateAccount(r.account.id); }
     return r;
   });
   route('POST', '/api/auth/login', false, async (c) => await acc.login(db, c.body.name, c.body.password));
@@ -219,6 +219,7 @@ export function createCore(opts: CoreOptions) {
     if (!t) throw err(404, 'not_found', MSG.notFound);
     const status = c.body.suspend === false ? 'active' : 'suspended';
     await db.prepare('UPDATE accounts SET status = ? WHERE id = ?').run(status, t.id);
+    acc.invalidateAccount(t.id);
     if (status === 'suspended') await db.prepare('DELETE FROM sessions WHERE account_id = ?').run(t.id);
     await audit(a.id, 'suspend', t.id, { status, reason: c.body.reason });
     return { ok: true };

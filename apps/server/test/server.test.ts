@@ -45,6 +45,18 @@ describe('認証・プロフィール', () => {
     expect((await api('/api/auth/login', { body: { name: 'alice', password: 'password123' } })).status).toBe(200);
     expect((await api('/api/auth/register', { body: { name: 'alice', password: 'password123' } })).status).toBe(409);
   });
+  it('セッションキャッシュ: ログアウト・利用停止は即時反映', async () => {
+    const u = await user('cachey');
+    expect((await api('/api/me', { token: u.token })).status).toBe(200);
+    expect((await api('/api/me', { token: u.token })).status).toBe(200); // キャッシュ命中
+    expect((await api('/api/auth/logout', { method: 'POST', token: u.token, body: {} })).status).toBe(200);
+    expect((await api('/api/me', { token: u.token })).status).toBe(401);
+    const v = await user('cachez');
+    const adm = await user('admin');
+    expect((await api('/api/me', { token: v.token })).status).toBe(200);
+    expect((await api('/api/admin/suspend', { token: adm.token, body: { publicId: v.account.public_id, reason: 't' } })).status).toBe(200);
+    expect((await api('/api/me', { token: v.token })).status).toBe(401);
+  });
   it('未所持キャラはメインに設定できない', async () => {
     const u = await user('bob');
     expect((await api('/api/me/profile', { method: 'PATCH', token: u.token, body: { main_character_id: 'amaterasu' } })).status).toBe(400);
@@ -140,7 +152,7 @@ describe('交流', () => {
   it('管理者のみ管理API', async () => {
     const u = await user('eve');
     expect((await api('/api/admin/economy', { token: u.token })).status).toBe(403);
-    const ad = await user('admin');
+    const ad = (await api('/api/auth/login', { body: { name: 'admin', password: 'password123' } })).data as { token: string };
     expect((await api('/api/admin/economy', { token: ad.token })).status).toBe(200);
     expect((await api('/api/admin/grant', { token: ad.token, body: { publicId: u.account.public_id, amount: 100, reason: 'お詫び' } })).status).toBe(200);
   });
