@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { countsOf, kindOf, waits, shanten } from '@mc/engine';
-import { api, call, catalog, me, onWs, settings, sfx, showToast, watchMatch, wsSend, wsStatus, refreshMe } from '../api';
+import { api, call, catalog, me, onWs, settings, sfx, showToast, watchMatch, wsSend, wsStatus, refreshMe, saveSettings } from '../api';
 import { go } from '../nav';
-import { Chara, Modal, Tile, tileName, isRedTile } from '../components/ui';
+import { Chara, Modal, Seg, Tile, tileName, isRedTile } from '../components/ui';
 
 const WIND = ['東', '南', '西', '北'];
 const ABORT: Record<string, string> = { kyuushu: '九種九牌', suufon: '四風連打', suucha: '四家立直', suukan: '四槓散了', sancha: '三家和' };
@@ -24,6 +24,13 @@ export function GameScreen(p: { matchId: string }) {
   const [analysis, setAnalysis] = useState<any>(null);
   const [now, setNow] = useState(Date.now());
   const [showResult, setShowResult] = useState(true);
+  const [gset, setGset] = useState(false);
+  const [box, setBox] = useState({ w: window.innerWidth, h: window.innerHeight - 110 });
+  const ro = useRef<ResizeObserver | null>(null);
+  const measure = useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect();
+    if (el) { ro.current = new ResizeObserver(([e]) => setBox({ w: e.contentRect.width, h: e.contentRect.height })); ro.current.observe(el); }
+  }, []);
   const offset = useRef(0);
   const touchY = useRef<{ y: number; t: number } | null>(null);
   const sent = useRef(-1);
@@ -142,27 +149,42 @@ export function GameScreen(p: { matchId: string }) {
   if (has('pass')) buttons.push(<button class="act pass" onClick={() => send({ type: 'pass' })}>{has('ron') ? '見逃す' : 'スキップ'}</button>);
 
   const remaining = st.deadline ? Math.max(0, st.deadline - (now + offset.current)) : null;
-  const total = v.phase === 'turn' ? 20000 : 10000;
+  const secs = remaining !== null && isPlayer && legal.length > 0 ? Math.ceil(remaining / 1000) : null;
 
-  const seatBlock = (s: number) => {
+  // ---- 3D卓のサイズ（卓は 20 牌幅の正方形） ----
+  const S = Math.max(240, Math.min(box.w * 0.8, box.h * 1.1));
+  const tw = S / 20;
+  const ROT: Record<string, number> = { bottom: 0, right: -90, top: 180, left: 90 };
+  const selfMeldTiles = me_.melds.reduce((x: number, m: any) => x + m.tiles.length, 0);
+  const handW = Math.min(58, (window.innerWidth - 40) / (hand.length + 1 + selfMeldTiles * 0.75 + me_.melds.length * 0.3 + 0.5));
+
+  const zone = (s: number) => {
     const pl = v.players[s];
-    const info = st.players[s];
-    const d = pos(s);
     const where = posName(s);
-    const bubble = bubbles.filter((b) => b.seat === s);
     return (
-      <div class={`g-opp ${where}`} style={{ position: 'relative' }}>
-        <div class={`pname ${v.turn === s && v.phase !== 'ended' ? 'turn' : ''}`}>
-          <Chara id={info.characterId} costumeId={info.costumeId} w={30} h={30} showName={false} />
-          <span>{WIND[pl.seatWind - 27]} {info.name}</span>
-          <b>{v.points[s].toLocaleString()}</b>
-          {pl.riichi && <span class="riichi-stick" aria-label="リーチ" />}
-          {!info.connected && <span class="chip err">切断中</span>}
-        </div>
-        {d !== 0 && <div class="muted" style={{ fontSize: 11 }}>手牌 {pl.handCount}枚</div>}
-        {pl.melds.length > 0 && d !== 0 && <div class="melds">{pl.melds.map((m: any) => <MeldView m={m} size="xs" players={players} />)}</div>}
-        {d !== 0 && <River discards={pl.discards} size={where === 'top' ? 'sm' : 'xs'} players={players} />}
-        {bubble.map((b) => <div class="stamp-bubble" style={{ top: 0 }}>{b.text}<small>{b.name}</small></div>)}
+      <div class="zone" style={{ transform: `rotate(${ROT[where]}deg)` }}>
+        <div class={`z-label ${v.turn === s && v.phase !== 'ended' ? 'turn' : ''}`}><span class={`z-wind ${s === v.dealer ? 'dealer' : ''}`}>{WIND[pl.seatWind - 27]}</span><b>{v.points[s]}</b></div>
+        {pl.riichi && <span class="riichi-stick z-stick" aria-label="リーチ" />}
+        <div class="z-river"><River discards={pl.discards} players={players} /></div>
+        {pos(s) !== 0 && <div class="z-hand">
+          {Array.from({ length: pl.handCount }, () => <span class="tile stand" />)}
+          {pl.melds.length > 0 && <span class="z-melds">{pl.melds.map((m: any) => <MeldView m={m} players={players} />)}</span>}
+        </div>}
+      </div>
+    );
+  };
+  const portrait = (s: number) => {
+    const info = st.players[s];
+    const pl = v.players[s];
+    const where = posName(s);
+    const style = where === 'top' ? { top: 8, left: `calc(50% + ${S * 0.3}px)` } : where === 'left' ? { left: 10, top: '32%' } : where === 'right' ? { right: 10, top: '32%' } : { left: 10, bottom: 10 };
+    return (
+      <div class={`portrait ${where} ${v.turn === s && v.phase !== 'ended' ? 'turn' : ''}`} style={style}>
+        <Chara id={info.characterId} costumeId={info.costumeId} w={64} h={64} showName={false} />
+        <div class="p-name">{info.name}</div>
+        {pl.riichi && <div class="p-riichi">リーチ</div>}
+        {!info.connected && <span class="chip err">切断中</span>}
+        {bubbles.filter((x) => x.seat === s).map((x) => <div class="stamp-bubble" style={{ top: -10, left: 70 }}>{x.text}<small>{x.name}</small></div>)}
       </div>
     );
   };
@@ -171,55 +193,48 @@ export function GameScreen(p: { matchId: string }) {
   const final = st.finished ? st.final : null;
   return (
     <div class="game" style={{ '--table': catalog.value.cosmetics.find((c: any) => c.id === me.value?.profile.table_id)?.color, '--tile-face': catalog.value.cosmetics.find((c: any) => c.id === me.value?.profile.tile_skin_id)?.color } as any}>
-      <div class="g-top">
-        <button class="btn small" onClick={() => { if (st.finished || !isPlayer || confirmLeave()) go('/home'); }}>{isPlayer && !st.finished ? '退出' : 'ホーム'}</button>
-        <b>{st.roundLabel}</b><span class="muted">供託{v.kyotaku}</span>
-        <span class="muted">{st.rules.players === 4 ? '四麻' : '三麻'}{st.rules.length === 'tonpuu' ? '東風' : '東南'} {modeName(st.mode)}</span>
-        <span class="spacer" />
-        {isPlayer && <button class="btn small" onClick={() => setPalette(true)} aria-label="チャット・スタンプ">💬</button>}
-        <span class={`conn ${wsStatus.value === 'open' ? 'on' : 'off'}`}>{wsStatus.value === 'open' ? '接続中' : '再接続中…'}</span>
-      </div>
-      <div class="g-board">
-        {st.players.map((_: any, s: number) => (pos(s) === 0 ? null : seatBlock(s)))}
-        <div class="g-center">
-          <div class="g-info">
-            <div class="row" style={{ justifyContent: 'center', gap: 4 }}>
-              <span class="muted">ドラ</span>
-              {Array.from({ length: 5 }, (_, i) => (i < v.doraIndicators.length ? <Tile kind={v.doraIndicators[i]} size="sm" /> : <Tile back size="sm" />))}
-            </div>
-            <div class="muted">残り {v.wallRemaining}枚 ・ {v.honba}本場</div>
-          </div>
-          <div style={{ overflow: 'auto', minHeight: 0 }}><River discards={me_.discards} size="sm" players={players} /></div>
-          <div class="row" style={{ justifyContent: 'center' }}>
-            {waitInfo && <span class="assist">待ち: {waitInfo.map((w) => <span><Tile kind={w.k} size="xs" />残{w.left}</span>)}</span>}
-            {selWaits && selWaits.length > 0 && <span class="assist">打{tileName(kindOf(sel!))}で聴牌 待ち: {selWaits.map((w) => <span><Tile kind={w.k} size="xs" />残{w.left}</span>)}</span>}
-            {riichiMode && <span class="assist">リーチ宣言する牌を選んでください</span>}
-          </div>
+      <div class="g-table" ref={measure}>
+        <div class="felt-wrap" style={{ width: S, height: S, '--tile-w': `${tw}px` } as any}>
+          <div class="felt" />
+          <div class="c-box"><div class="c-round">{String(st.roundLabel).split(' ')[0]}</div><div class="c-left">余 {v.wallRemaining}</div></div>
+          {st.players.map((_: any, s: number) => zone(s))}
+        </div>
+        {st.players.map((_: any, s: number) => portrait(s))}
+        <div class="hud-l">
+          <div class="row" style={{ gap: 2 }}>{Array.from({ length: 5 }, (_, i) => (i < v.doraIndicators.length ? <Tile kind={v.doraIndicators[i]} /> : <Tile back />))}</div>
+          <div class="hud-cnt"><span><i class="stk" />×{v.honba}</span><span><i class="stk k" />×{v.kyotaku}</span></div>
+          <div class="hud-mode">{modeName(st.mode)}・{st.rules.players === 4 ? '四人' : '三人'}{st.rules.length === 'tonpuu' ? '東風' : '東南'}</div>
+        </div>
+        <div class="hud-r">
+          {isPlayer && <button class="btn small" onClick={() => setPalette(true)} aria-label="チャット・スタンプ">💬</button>}
+          <button class="btn small" onClick={() => setGset(true)}>設定</button>
+          <button class="btn small" onClick={() => { if (st.finished || !isPlayer || confirmLeave()) go('/home'); }}>{isPlayer && !st.finished ? '退出' : 'ホーム'}</button>
+          {wsStatus.value !== 'open' && <span class="conn off">再接続中…</span>}
+        </div>
+        <div class="assist-bar">
+          {waitInfo && <span class="assist">待ち: {waitInfo.map((w) => <span><Tile kind={w.k} />残{w.left}</span>)}</span>}
+          {selWaits && selWaits.length > 0 && <span class="assist">打{tileName(kindOf(sel!))}で聴牌 待ち: {selWaits.map((w) => <span><Tile kind={w.k} />残{w.left}</span>)}</span>}
+          {riichiMode && <span class="assist">リーチ宣言する牌を選んでください</span>}
+        </div>
+        <div class="g-float">
+          {secs !== null && <span class={`countdown ${secs <= 5 ? 'low' : ''}`} aria-label={`残り${secs}秒`}>{secs}</span>}
+          <div class="actions">{buttons}</div>
         </div>
         <div class="portrait-warn">横画面でのプレイを推奨します</div>
       </div>
-      <div class="g-self">
-        <div>
-          <div class="row" style={{ justifyContent: 'center', position: 'relative' }}>
-            {seatBlockSelf(st, self, v)}
-            {me_.melds.length > 0 && <div class="melds">{me_.melds.map((m: any) => <MeldView m={m} size="sm" players={players} />)}</div>}
-            {bubbles.filter((b) => b.seat === self).map((b) => <div class="stamp-bubble" style={{ bottom: 40 }}>{b.text}</div>)}
-          </div>
-          {remaining !== null && isPlayer && legal.length > 0 && <div class="timer" style={{ width: `${Math.min(100, (remaining / total) * 100)}%` }} />}
-          <div class="hand" role="group" aria-label="手牌">
-            {isPlayer ? [...sorted, ...(drawn !== null ? [null, drawn] : [])].map((t) => t === null ? <span class="gap" /> : (
-              <button aria-label={tileName(kindOf(t))} disabled={!canDiscard(t)}
-                onClick={() => onTileTap(t)}
-                onTouchStart={(e) => { touchY.current = { y: e.touches[0].clientY, t }; }}
-                onTouchEnd={(e) => { const s = touchY.current; touchY.current = null; if (s && s.t === t && s.y - e.changedTouches[0].clientY > 40) { e.preventDefault(); tryDiscard(t); } }}>
-                <Tile id={t} sel={sel === t} hint={tenpaiDiscards.has(kindOf(t)) && canDiscard(t)} dim={legal.some((a) => a.type === 'discard') && !canDiscard(t)} aka={st.rules.aka} players={players} />
-              </button>
-            )) : <span class="muted">観戦中</span>}
-          </div>
+      <div class="g-self" style={{ '--tile-w': `${handW}px`, '--hand-w': `${handW}px` } as any}>
+        <div class="hand" role="group" aria-label="手牌">
+          {isPlayer ? [...sorted, ...(drawn !== null ? [null, drawn] : [])].map((t) => t === null ? <span class="gap" /> : (
+            <button aria-label={tileName(kindOf(t))} disabled={!canDiscard(t)}
+              onClick={() => onTileTap(t)}
+              onTouchStart={(e) => { touchY.current = { y: e.touches[0].clientY, t }; }}
+              onTouchEnd={(e) => { const s = touchY.current; touchY.current = null; if (s && s.t === t && s.y - e.changedTouches[0].clientY > 40) { e.preventDefault(); tryDiscard(t); } }}>
+              <Tile id={t} sel={sel === t} hint={tenpaiDiscards.has(kindOf(t)) && canDiscard(t)} dim={legal.some((a) => a.type === 'discard') && !canDiscard(t)} aka={st.rules.aka} players={players} />
+            </button>
+          )) : <span class="muted">観戦中</span>}
+          {me_.melds.length > 0 && <span class="self-melds">{me_.melds.map((m: any) => <MeldView m={m} players={players} />)}</span>}
         </div>
-        <div class="actions">{buttons}</div>
       </div>
-
       {res && showResult && !final && <RoundResult st={st} onClose={() => setShowResult(false)} />}
       {final && <FinalResult st={st} rewards={rewards} analysis={analysis} />}
       {confirm && <Modal title="リーチしますか？" onClose={() => setConfirm(null)}>
@@ -234,6 +249,13 @@ export function GameScreen(p: { matchId: string }) {
           </button>
         ))}</div>
       </Modal>}
+      {gset && <Modal title="対局設定" onClose={() => setGset(false)}>
+        <div class="row" style={{ marginBottom: 8 }}>打牌操作 <Seg value={settings.value.tapToDiscard} options={[['double', 'タップ2回'], ['single', 'タップ1回']]} onChange={(x) => saveSettings({ tapToDiscard: x })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>補助表示 <Seg value={settings.value.assist} options={[['always', '常に'], ['needed', '必要時'], ['riichi', 'リーチ時'], ['off', 'OFF']]} onChange={(x) => saveSettings({ assist: x })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>リーチ確認 <Seg value={settings.value.confirmRiichi ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ confirmRiichi: x === 1 })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>スタンプ表示 <Seg value={settings.value.showStamps ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ showStamps: x === 1 })} /></div>
+        <div class="row">効果音 <input type="range" min={0} max={1} step={0.05} value={settings.value.volume} onInput={(e) => saveSettings({ volume: Number((e.target as HTMLInputElement).value) })} /></div>
+      </Modal>}
       {palette && <Modal title="チャット・スタンプ" onClose={() => setPalette(false)}>
         <div class="row">{catalog.value.stamps.filter((s: any) => owned.includes(s.setId)).map((s: any) => <button class="btn" style={{ fontSize: 26 }} aria-label={s.label} onClick={() => { wsSend({ t: 'chat', matchId: p.matchId, stampId: s.id }); setPalette(false); }}>{s.emoji}</button>)}</div>
         <div class="row" style={{ marginTop: 8 }}>{catalog.value.phrases.map((x: any) => <button class="btn small" onClick={() => { wsSend({ t: 'chat', matchId: p.matchId, phraseId: x.id }); setPalette(false); }}>{x.text}</button>)}</div>
@@ -246,17 +268,7 @@ export function GameScreen(p: { matchId: string }) {
 function confirmLeave() { return window.confirm('対局を離れますか？ 離席中は時間切れ時に自動でツモ切り・パスが行われます。対局画面にはいつでも復帰できます。'); }
 const modeName = (m: string) => ({ cpu: 'CPU戦', friend: '友人戦', ranked: '段位戦', event: 'イベント戦' } as Record<string, string>)[m] ?? m;
 
-function seatBlockSelf(st: any, self: number, v: any) {
-  const info = st.players[self];
-  const pl = v.players[self];
-  return (
-    <div class={`pname ${v.turn === self && v.phase !== 'ended' ? 'turn' : ''}`}>
-      <span>{WIND[pl.seatWind - 27]} {info.name}</span><b>{v.points[self].toLocaleString()}</b>{pl.riichi && <span class="riichi-stick" />}
-    </div>
-  );
-}
-
-export function River(p: { discards: any[]; size: 'sm' | 'xs'; players: number }) {
+export function River(p: { discards: any[]; size?: 'sm' | 'xs'; players: number }) {
   return (
     <div class="river">
       {p.discards.map((d) => <Tile id={d.tile} size={p.size} side={d.riichi} dim={d.calledBy !== undefined} tsumogiri={d.tsumogiri} players={p.players} />)}
@@ -264,7 +276,7 @@ export function River(p: { discards: any[]; size: 'sm' | 'xs'; players: number }
   );
 }
 
-export function MeldView(p: { m: any; size: 'sm' | 'xs'; players: number }) {
+export function MeldView(p: { m: any; size?: 'sm' | 'xs'; players: number }) {
   const { m } = p;
   return (
     <span class="meld" aria-label={{ chi: 'チー', pon: 'ポン', minkan: '明槓', ankan: '暗槓', kakan: '加槓' }[m.type as string]}>

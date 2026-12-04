@@ -84,6 +84,7 @@ export const COSMETICS: Cosmetic[] = [
   { id: 'tile_classic', type: 'tileSkin', name: 'クラシック牌', price: 0, initial: true, color: '#f5f0e6' },
   { id: 'tile_sakura', type: 'tileSkin', name: '桜の牌', price: 1500, color: '#ffe4ec' },
   { id: 'tile_midnight', type: 'tileSkin', name: '深夜の牌', price: 1500, color: '#dfe6ff' },
+  { id: 'table_blue', type: 'table', name: '青の卓', price: 0, initial: true, color: '#2f5aa8' },
   { id: 'table_green', type: 'table', name: '緑の卓', price: 0, initial: true, color: '#1d5c3a' },
   { id: 'table_indigo', type: 'table', name: '藍の卓', price: 2000, color: '#1c2a5c' },
   { id: 'table_crimson', type: 'table', name: '紅の卓', price: 2000, color: '#5c1c2a' },

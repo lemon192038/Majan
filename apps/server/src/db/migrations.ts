@@ -199,4 +199,13 @@ CREATE TABLE audit_log (
 );
 `,
   },
+  {
+    id: 2,
+    name: 'blue_table_default',
+    sql: `
+INSERT OR IGNORE INTO inventory (account_id, item_type, item_id, acquired_at, source)
+  SELECT id, 'table', 'table_blue', CAST(strftime('%s','now') AS INTEGER) * 1000, 'initial' FROM accounts;
+UPDATE profiles SET table_id = 'table_blue' WHERE table_id = 'table_green' OR table_id IS NULL;
+`,
+  },
 ];

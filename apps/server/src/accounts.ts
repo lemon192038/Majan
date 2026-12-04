@@ -33,7 +33,7 @@ export function register(db: DB, nameIn: unknown, password: unknown): { token: s
       .run(publicId, code, name, hashPassword(password), now, now);
     const id = Number(r.lastInsertRowid);
     db.prepare('INSERT INTO profiles (account_id, main_character_id, main_costume_id, favorite_ids, title_id, frame_id, background_id, tile_skin_id, table_id, visibility, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-      .run(id, INITIAL_CHARACTERS[0], `${INITIAL_CHARACTERS[0]}_default`, JSON.stringify([INITIAL_CHARACTERS[0]]), 'title_newbie', 'frame_basic', 'bg_night', 'tile_classic', 'table_green', JSON.stringify(DEFAULT_VISIBILITY), now);
+      .run(id, INITIAL_CHARACTERS[0], `${INITIAL_CHARACTERS[0]}_default`, JSON.stringify([INITIAL_CHARACTERS[0]]), 'title_newbie', 'frame_basic', 'bg_night', 'tile_classic', 'table_blue', JSON.stringify(DEFAULT_VISIBILITY), now);
     for (const c of INITIAL_CHARACTERS) grantItem(db, id, 'character', c, 'initial');
     for (const c of COSMETICS.filter((x) => x.initial)) grantItem(db, id, c.type, c.id, 'initial');
     grantCC(db, id, INITIAL_CC, 'initial_grant', 'initial', `initial:${id}`);
