@@ -269,3 +269,13 @@ table.stats td, table.stats th { padding: 6px; border-bottom: 1px solid rgba(255
 .fh-name { font-size: 18px; font-weight: 800; } .fh-pts { font-size: 26px; font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { .cutin *, .win-result *, .final-hero * { animation: none !important; } }
 .hero-chara .nm { font-size: 20px; padding: 6px; }
+
+/* ===== 麻雀を学ぶ ===== */
+.learn p { line-height: 1.75; }
+.learn-goal { background: rgba(243,215,122,.12); border-left: 3px solid var(--gold2); padding: 6px 10px; border-radius: 4px; }
+.learn-tiles { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; }
+.learn-tiles .gap { width: 10px; }
+.learn-ex { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0; }
+.learn-q { border-top: 1px solid rgba(255,255,255,.1); padding-top: 8px; margin-top: 8px; }
+.learn-part { margin: 18px 4px 8px; color: var(--gold2); }
+.learn-card { text-align: left; cursor: pointer; }

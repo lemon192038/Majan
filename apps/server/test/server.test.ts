@@ -57,6 +57,27 @@ describe('認証・プロフィール', () => {
     expect((await api('/api/admin/suspend', { token: adm.token, body: { publicId: v.account.public_id, reason: 't' } })).status).toBe(200);
     expect((await api('/api/me', { token: v.token })).status).toBe(401);
   });
+  it('学習: サーバーで正誤判定し、初回クリアのみ10CC', async () => {
+    const { LESSONS } = await import('../src/config/learn.js');
+    const u = await user('learner');
+    const pub = await api('/api/learn/lessons');
+    expect(pub.data.lessons.length).toBe(LESSONS.length);
+    expect(JSON.stringify(pub.data.lessons)).not.toContain('"answer"');
+    const l = LESSONS[0];
+    const right = l.quiz.map((q) => q.answer);
+    const wrong = right.map((a, i) => (i === 0 ? (a + 1) % l.quiz[0].choices.length : a));
+    const w = await api('/api/learn/submit', { token: u.token, body: { lessonId: l.id, answers: wrong } });
+    expect(w.data.cleared).toBe(false);
+    expect(w.data.reward).toBe(0);
+    const ok = await api('/api/learn/submit', { token: u.token, body: { lessonId: l.id, answers: right } });
+    expect(ok.data.cleared).toBe(true);
+    expect(ok.data.reward).toBe(10);
+    const again = await api('/api/learn/submit', { token: u.token, body: { lessonId: l.id, answers: right } });
+    expect(again.data.reward).toBe(0);
+    expect((await api('/api/me', { token: u.token })).data.cc).toBe(3010);
+    expect((await api('/api/learn/progress', { token: u.token })).data.map((x: any) => x.lesson_id)).toEqual([l.id]);
+    expect((await api('/api/learn/submit', { token: u.token, body: { lessonId: l.id, answers: [0] } })).status).toBe(400);
+  });
   it('未所持キャラはメインに設定できない', async () => {
     const u = await user('bob');
     expect((await api('/api/me/profile', { method: 'PATCH', token: u.token, body: { main_character_id: 'amaterasu' } })).status).toBe(400);

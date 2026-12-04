@@ -1,11 +1,11 @@
 import { LEVEL_NAMES, PERSONALITIES, analyzeRecord } from '@mc/ai';
-import { DB } from './db/index.js';
+import { DB, tx } from './db/index.js';
 import * as acc from './accounts.js';
 import * as eco from './economy.js';
 import * as social from './social.js';
 import { BANNERS, CHARACTERS, COSMETICS, COSTUMES, PHRASES, STAMPS, CHARACTER_PRICE, COSTUME_PRICE, EXCHANGE_COST, validateCatalog } from './config/catalog.js';
 import { CURRENT_SEASON, MISSIONS, TIERS } from './config/progression.js';
-import { LESSON_IDS } from './config/learn.js';
+import { LEARN_REWARD_CC, LESSONS, LESSON_IDS, PARTS, publicLessons, validateLessons } from './config/learn.js';
 import { MatchManager } from './match/manager.js';
 import { ApiError, MSG, RateLimiter, err } from './util.js';
 
@@ -44,6 +44,7 @@ export function bufferedSocket(impl: { send(d: string): void; close(): void; isO
 /** 通信方式に依存しないアプリ本体（HTTP API・WebSocket・対局管理） */
 export function createCore(opts: CoreOptions) {
   validateCatalog();
+  validateLessons();
   const { db } = opts;
   const mm = new MatchManager(db);
   social.setNotifier((id, payload) => mm.push(id, payload));
@@ -186,11 +187,25 @@ export function createCore(opts: CoreOptions) {
       .map((r, i) => ({ ...r, position: i + 1, tierName: TIERS[r.tier].name }));
   });
   route('GET', '/api/learn/progress', true, async (c) => await db.prepare('SELECT lesson_id, completed_at FROM learn_progress WHERE account_id = ?').all(need(c).id));
-  route('POST', '/api/learn/progress', true, async (c) => {
+  route('GET', '/api/learn/lessons', false, async () => ({ parts: PARTS, lessons: publicLessons(), reward: LEARN_REWARD_CC }));
+  /** クイズ提出。正誤判定はサーバーで行い、全問正解なら章クリア＋初回のみ CC 付与（冪等キー learn:<章ID>） */
+  route('POST', '/api/learn/submit', true, async (c) => {
     const id = str(c.body.lessonId);
-    if (!LESSON_IDS.includes(id)) throw err(404, 'not_found', MSG.notFound);
-    await db.prepare('INSERT OR IGNORE INTO learn_progress VALUES (?,?,?)').run(need(c).id, id, Date.now());
-    return { ok: true };
+    const lesson = LESSONS.find((l) => l.id === id);
+    if (!lesson) throw err(404, 'not_found', MSG.notFound);
+    const answers = c.body.answers;
+    if (!Array.isArray(answers) || answers.length !== lesson.quiz.length) throw err(400, 'invalid', MSG.invalid);
+    const results = lesson.quiz.map((q, i) => ({ correct: answers[i] === q.answer, explain: q.explain }));
+    const cleared = results.every((r) => r.correct);
+    let reward = 0;
+    if (cleared) {
+      const me = need(c);
+      await tx(db, async () => {
+        await db.prepare('INSERT INTO learn_progress (account_id, lesson_id, completed_at) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(me.id, id, Date.now());
+        if (await eco.grantCC(db, me.id, LEARN_REWARD_CC, 'learn', id, `learn:${id}`)) reward = LEARN_REWARD_CC;
+      });
+    }
+    return { results, cleared, reward };
   });
 
   // ---- 管理 ----
