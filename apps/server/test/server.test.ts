@@ -30,6 +30,7 @@ async function api(path: string, opts: { method?: string; body?: unknown; token?
 async function user(name: string) {
   const r = await api('/api/auth/register', { body: { name, password: 'password123' } });
   expect(r.status).toBe(200);
+  expect(r.data.account.password_hash).toBeUndefined();
   return r.data as { token: string; account: { id: number; public_id: string; friend_code: string } };
 }
 

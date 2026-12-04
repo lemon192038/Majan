@@ -37,8 +37,8 @@ export async function register(db: DB, nameIn: unknown, password: unknown): Prom
     for (const c of INITIAL_CHARACTERS) await grantItem(db, id, 'character', c, 'initial');
     for (const c of COSMETICS.filter((x) => x.initial)) await grantItem(db, id, c.type, c.id, 'initial');
     await grantCC(db, id, INITIAL_CC, 'initial_grant', 'initial', `initial:${id}`);
-    const account = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as Account;
-    return { token: await createSession(db, id), account };
+    const { password_hash: _ph, ...account } = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as Account & { password_hash?: string };
+    return { token: await createSession(db, id), account: account as Account };
   });
 }
 
