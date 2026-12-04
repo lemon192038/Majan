@@ -1,0 +1,277 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { RuleConfig, makeRules, replayRecord } from '@mc/engine';
+import { CpuConfig, MAX_LEVEL, PERSONALITIES, PersonalityId, analyzeRecord } from '@mc/ai';
+import { DB, tx } from '../db/index.js';
+import { Account, getProfile } from '../accounts.js';
+import { CHARACTERS } from '../config/catalog.js';
+import { CURRENT_SEASON, applyRankPoints, rankPointDelta } from '../config/progression.js';
+import { recordMissionEvent, rewardGameCompletion } from '../economy.js';
+import { notify } from '../social.js';
+import { MSG, err, randCode } from '../util.js';
+import { GameRoom, MatchMode, RoomTiming, SeatInfo } from './room.js';
+
+export interface FriendRoomSeat { accountId: number | null; publicId: string | null; name: string; characterId: string; costumeId: string; cpu: CpuConfig | null }
+
+export interface FriendRoom {
+  code: string;
+  hostId: number;
+  password: string | null;
+  players: 3 | 4;
+  length: 'tonpuu' | 'hanchan';
+  rules: RuleConfig;
+  allowSpectate: boolean;
+  seats: (FriendRoomSeat | null)[];
+  matchId: string | null;
+  chat: { name: string; type: string; content: string; at: number }[];
+  createdAt: number;
+}
+
+const ALLOWED_RULE_KEYS = ['aka', 'kuitan', 'kuikae', 'abortiveDraws', 'multiRon'] as const;
+
+export function sanitizeRules(players: 3 | 4, length: unknown, overrides: Record<string, unknown> = {}): RuleConfig {
+  const o: Partial<RuleConfig> = { length: length === 'tonpuu' ? 'tonpuu' : 'hanchan' };
+  for (const k of ALLOWED_RULE_KEYS) {
+    const v = overrides[k];
+    if (k === 'multiRon') { if (v === 'atamahane' || v === 'double') o.multiRon = v; }
+    else if (typeof v === 'boolean') (o as Record<string, unknown>)[k] = v;
+  }
+  return makeRules(players, o);
+}
+
+export function validCpu(c: unknown, fallbackChar?: string): CpuConfig & { characterId: string } {
+  const x = (c ?? {}) as Record<string, unknown>;
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.round(Number(x.level) || 8)));
+  const personality = (typeof x.personality === 'string' && x.personality in PERSONALITIES ? x.personality : 'balance') as PersonalityId;
+  // キャラクターと強さは無関係（キャラはランダム/指定の見た目のみ）
+  const characterId = typeof x.characterId === 'string' && CHARACTERS.some((ch) => ch.id === x.characterId) ? x.characterId : (fallbackChar ?? CHARACTERS[randomInt(CHARACTERS.length)].id);
+  return { level, personality, characterId };
+}
+
+export class MatchManager {
+  rooms = new Map<string, GameRoom>();
+  friendRooms = new Map<string, FriendRoom>();
+  queues = new Map<string, number[]>();
+  /** accountId → 送信関数群（WebSocket） */
+  sockets = new Map<number, Set<(m: unknown) => void>>();
+  timing?: RoomTiming;
+
+  constructor(private db: DB) {}
+
+  push(accountId: number, msg: unknown) {
+    for (const s of this.sockets.get(accountId) ?? []) s(msg);
+  }
+
+  onlineStatus(accountId: number): string {
+    if (!this.sockets.get(accountId)?.size) return 'オフライン';
+    for (const r of this.rooms.values()) {
+      if (!r.finished && r.seatOf(accountId) !== null) return r.mode === 'cpu' ? 'CPU戦中' : '対局中';
+    }
+    return 'オンライン';
+  }
+
+  activeMatchOf(accountId: number): string | null {
+    for (const r of this.rooms.values()) if (!r.finished && r.seatOf(accountId) !== null) return r.id;
+    return null;
+  }
+
+  private humanSeat(acc: Account): FriendRoomSeat {
+    const p = getProfile(this.db, acc.id);
+    return { accountId: acc.id, publicId: acc.public_id, name: acc.display_name, characterId: p.main_character_id, costumeId: p.main_costume_id, cpu: null };
+  }
+
+  private cpuSeat(c: unknown, idx: number): FriendRoomSeat {
+    const v = validCpu(c);
+    const ch = CHARACTERS.find((x) => x.id === v.characterId)!;
+    return { accountId: null, publicId: null, name: `${ch.name}(CPU)`, characterId: ch.id, costumeId: `${ch.id}_default`, cpu: { level: v.level, personality: v.personality }, ...{ idx } } as FriendRoomSeat;
+  }
+
+  private createGame(mode: MatchMode, rules: RuleConfig, seatsIn: FriendRoomSeat[], allowSpectate: boolean, walls?: number[][]): GameRoom {
+    if (this.activeMatchCount() > 500) throw err(503, 'busy', '対局サーバーが混雑しています。時間をおいて再試行してください。');
+    // 席順（起家）はサーバー側でランダム化
+    const order = seatsIn.map((s) => ({ s, k: randomInt(1 << 30) })).sort((a, b) => a.k - b.k).map((x) => x.s);
+    const seats: SeatInfo[] = order.map((s) => ({ ...s, connected: s.cpu !== null, consecutiveTimeouts: 0, manualDecisions: 0, autoDecisions: 0 }));
+    const id = randomUUID();
+    const room = new GameRoom(id, mode, rules, seats, { allowSpectate, timing: this.timing, onEnd: (r) => this.persist(r), walls });
+    this.rooms.set(id, room);
+    this.db.prepare('INSERT INTO matches (id, mode, players, length, rule_config, status, started_at) VALUES (?,?,?,?,?,?,?)')
+      .run(id, mode, rules.players, rules.length, JSON.stringify(rules), 'playing', Date.now());
+    for (const s of seats) if (s.accountId !== null) this.push(s.accountId, { t: 'matchFound', matchId: id, mode });
+    room.start();
+    return room;
+  }
+
+  activeMatchCount() { let n = 0; for (const r of this.rooms.values()) if (!r.finished) n++; return n; }
+
+  /** walls はテスト専用（HTTPからは渡さない） */
+  createCpuMatch(acc: Account, body: Record<string, unknown>, walls?: number[][]) {
+    if (this.activeMatchOf(acc.id)) throw err(409, 'in_match', '対局中です。');
+    const players = body.players === 3 ? 3 : 4;
+    const rules = sanitizeRules(players, body.length, (body.rules ?? {}) as Record<string, unknown>);
+    const cpus = Array.isArray(body.cpus) ? body.cpus : [];
+    const seats = [this.humanSeat(acc)];
+    for (let i = 1; i < players; i++) seats.push(this.cpuSeat(cpus[i - 1], i));
+    return this.createGame('cpu', rules, seats, false, walls);
+  }
+
+  // ---------- 段位戦マッチング ----------
+  joinQueue(acc: Account, players: 3 | 4, length: 'tonpuu' | 'hanchan') {
+    if (this.activeMatchOf(acc.id)) throw err(409, 'in_match', '対局中です。');
+    this.leaveQueue(acc.id);
+    const key = `${players}:${length}`;
+    const q = this.queues.get(key) ?? [];
+    q.push(acc.id);
+    this.queues.set(key, q);
+    if (q.length >= players) {
+      const ids = q.splice(0, players);
+      const seats = ids.map((id) => {
+        const a = this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as Account;
+        return this.humanSeat(a);
+      });
+      const room = this.createGame('ranked', makeRules(players, { length }), seats, false);
+      return { status: 'matched', matchId: room.id };
+    }
+    return { status: 'waiting', waiting: q.length, need: players };
+  }
+
+  leaveQueue(accountId: number) {
+    for (const q of this.queues.values()) { const i = q.indexOf(accountId); if (i >= 0) q.splice(i, 1); }
+  }
+
+  // ---------- 友人戦 ----------
+  createFriendRoom(acc: Account, body: Record<string, unknown>) {
+    const players = body.players === 3 ? 3 : 4;
+    const rules = sanitizeRules(players, body.length, (body.rules ?? {}) as Record<string, unknown>);
+    let code = randCode(6);
+    while (this.friendRooms.has(code)) code = randCode(6);
+    const room: FriendRoom = {
+      code, hostId: acc.id, password: typeof body.password === 'string' && body.password ? body.password.slice(0, 32) : null,
+      players, length: rules.length, rules, allowSpectate: body.allowSpectate !== false,
+      seats: new Array(players).fill(null), matchId: null, chat: [], createdAt: Date.now(),
+    };
+    room.seats[0] = this.humanSeat(acc);
+    this.friendRooms.set(code, room);
+    return this.roomPublic(room);
+  }
+
+  roomPublic(r: FriendRoom) {
+    return { code: r.code, hostPublicId: r.seats.find((s) => s?.accountId === r.hostId)?.publicId ?? null, hasPassword: !!r.password, players: r.players, length: r.length, rules: r.rules, allowSpectate: r.allowSpectate, seats: r.seats.map((s) => (s ? { name: s.name, publicId: s.publicId, characterId: s.characterId, cpu: s.cpu } : null)), matchId: r.matchId, chat: r.chat.slice(-50) };
+  }
+
+  private room(code: string) {
+    const r = this.friendRooms.get(String(code).toUpperCase());
+    if (!r) throw err(404, 'room_not_found', MSG.room);
+    return r;
+  }
+
+  private broadcastRoom(r: FriendRoom) {
+    const pub = this.roomPublic(r);
+    for (const s of r.seats) if (s?.accountId) this.push(s.accountId, { t: 'room', room: pub });
+  }
+
+  joinFriendRoom(acc: Account, code: string, password?: string) {
+    const r = this.room(code);
+    if (r.matchId) throw err(409, 'started', '対局はすでに開始しています。');
+    if (r.password && r.password !== password) throw err(403, 'bad_password', 'パスワードが違います。');
+    if (r.seats.some((s) => s?.accountId === acc.id)) return this.roomPublic(r);
+    const i = r.seats.findIndex((s) => s === null);
+    if (i < 0) throw err(409, 'full', 'ルームが満員です。');
+    r.seats[i] = this.humanSeat(acc);
+    this.broadcastRoom(r);
+    return this.roomPublic(r);
+  }
+
+  leaveFriendRoom(acc: Account, code: string) {
+    const r = this.room(code);
+    const i = r.seats.findIndex((s) => s?.accountId === acc.id);
+    if (i >= 0 && !r.matchId) r.seats[i] = null;
+    if (r.hostId === acc.id || r.seats.every((s) => !s || s.cpu)) { this.friendRooms.delete(r.code); for (const s of r.seats) if (s?.accountId) this.push(s.accountId, { t: 'roomClosed', code: r.code }); }
+    else this.broadcastRoom(r);
+  }
+
+  setRoomCpu(acc: Account, code: string, seatIdx: number, cpu: unknown | null) {
+    const r = this.room(code);
+    if (r.hostId !== acc.id) throw err(403, 'not_host', 'ホストのみ操作できます。');
+    if (r.matchId || !(seatIdx >= 0 && seatIdx < r.players)) throw err(400, 'invalid', MSG.invalid);
+    const cur = r.seats[seatIdx];
+    if (cur && !cur.cpu) throw err(409, 'occupied', 'その席にはプレイヤーがいます。');
+    r.seats[seatIdx] = cpu === null ? null : this.cpuSeat(cpu, seatIdx);
+    this.broadcastRoom(r);
+    return this.roomPublic(r);
+  }
+
+  startFriendRoom(acc: Account, code: string, fillCpu: boolean) {
+    const r = this.room(code);
+    if (r.hostId !== acc.id) throw err(403, 'not_host', 'ホストのみ操作できます。');
+    if (r.matchId) throw err(409, 'started', '対局はすでに開始しています。');
+    for (let i = 0; i < r.players; i++) if (!r.seats[i]) {
+      if (!fillCpu) throw err(400, 'not_full', '席が埋まっていません。');
+      r.seats[i] = this.cpuSeat({ level: 8 }, i);
+    }
+    for (const s of r.seats) if (s?.accountId && this.activeMatchOf(s.accountId)) throw err(409, 'in_match', `${s.name}さんは対局中です。`);
+    const game = this.createGame('friend', r.rules, r.seats as FriendRoomSeat[], r.allowSpectate);
+    r.matchId = game.id;
+    this.broadcastRoom(r);
+    return { matchId: game.id };
+  }
+
+  roomChat(acc: Account, code: string, content: { type: string; content: string }) {
+    const r = this.room(code);
+    if (!r.seats.some((s) => s?.accountId === acc.id)) throw err(403, 'not_member', MSG.invalid);
+    r.chat.push({ name: acc.display_name, ...content, at: Date.now() });
+    if (r.chat.length > 100) r.chat.shift();
+    this.broadcastRoom(r);
+  }
+
+  invite(acc: Account, code: string, targetId: number) {
+    const r = this.room(code);
+    notify(this.db, targetId, 'room_invite', { code: r.code, from: acc.public_id, name: acc.display_name });
+  }
+
+  // ---------- 終局後の保存・報酬 ----------
+  persist(room: GameRoom) {
+    const rec = room.game.record;
+    const verify = replayRecord(JSON.parse(JSON.stringify(rec)));
+    const final = room.game.final!;
+    try {
+      tx(this.db, () => {
+        this.db.prepare("UPDATE matches SET status = 'finished', ended_at = ? WHERE id = ?").run(Date.now(), room.id);
+        this.db.prepare('INSERT INTO replays (match_id, replay_version, event_data, verified, created_at) VALUES (?,?,?,?,?)').run(room.id, rec.version, JSON.stringify({ ...rec, cpuReasons: room.cpuLog }), verify.ok ? 1 : 0, Date.now());
+        room.seats.forEach((s, seat) => {
+          const f = final.find((x) => x.seat === seat)!;
+          let stats: unknown = null;
+          if (s.accountId !== null) stats = analyzeRecord(rec, seat).stats;
+          this.db.prepare('INSERT INTO match_players (match_id, seat, account_id, cpu_config, character_id, display_name, starting_points, final_points, final_score, rank, stats) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+            .run(room.id, seat, s.accountId, s.cpu ? JSON.stringify(s.cpu) : null, s.characterId, s.name, room.rules.startPoints, f.points, f.score, f.rank, stats ? JSON.stringify(stats) : null);
+          if (s.accountId === null || !verify.ok) return;
+          const st = stats as { riichi: number; wins: number };
+          const manualRatio = s.manualDecisions / Math.max(1, s.manualDecisions + s.autoDecisions);
+          const active = manualRatio >= 0.5;
+          const rewards: Record<string, unknown> = { cc: 0 };
+          if (active) {
+            rewards.cc = rewardGameCompletion(this.db, s.accountId, room.id);
+            recordMissionEvent(this.db, s.accountId, 'game');
+            recordMissionEvent(this.db, s.accountId, 'riichi', st.riichi);
+            recordMissionEvent(this.db, s.accountId, 'win', st.wins);
+            if (room.mode === 'cpu') recordMissionEvent(this.db, s.accountId, 'cpuGame');
+            if (room.mode === 'friend') recordMissionEvent(this.db, s.accountId, 'friendGame');
+            if (room.mode === 'ranked') recordMissionEvent(this.db, s.accountId, 'rankGame');
+          }
+          if (room.mode === 'ranked') {
+            const players = room.rules.players;
+            const cur = (this.db.prepare('SELECT tier, points, peak_tier, games FROM rank_profiles WHERE account_id = ? AND players = ? AND season_id = ?').get(s.accountId, players, CURRENT_SEASON) as { tier: number; points: number; peak_tier: number; games: number } | undefined) ?? { tier: 0, points: 0, peak_tier: 0, games: 0 };
+            const delta = rankPointDelta(players, room.rules.length, f.rank, f.points, room.rules.returnPoints, cur.tier);
+            const next = applyRankPoints(cur.tier, cur.points, delta);
+            this.db.prepare('INSERT INTO rank_profiles (account_id, players, season_id, tier, points, peak_tier, games) VALUES (?,?,?,?,?,?,?) ON CONFLICT(account_id, players, season_id) DO UPDATE SET tier=excluded.tier, points=excluded.points, peak_tier=excluded.peak_tier, games=excluded.games')
+              .run(s.accountId, players, CURRENT_SEASON, next.tier, next.points, Math.max(cur.peak_tier, next.tier), cur.games + 1);
+            rewards.rankDelta = delta; rewards.rankChange = next.change;
+          }
+          this.push(s.accountId, { t: 'rewards', matchId: room.id, ...rewards });
+        });
+      });
+    } catch (e) {
+      console.error('persist failed', room.id, (e as Error).message);
+    }
+    // 終了した対局はしばらく保持（結果画面・再接続用）
+    setTimeout(() => { room.dispose(); this.rooms.delete(room.id); }, 10 * 60_000).unref?.();
+  }
+}

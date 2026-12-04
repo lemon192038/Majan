@@ -1,0 +1,273 @@
+import { randomInt } from 'node:crypto';
+import { DB, tx } from './db/index.js';
+import {
+  BANNERS, Banner, CHARACTERS, CHARACTER_PRICE, COSMETICS, COSTUMES, COSTUME_PRICE, DUPLICATE_POINTS, EXCHANGE_COST, Rarity, RARITIES, poolItems,
+} from './config/catalog.js';
+import { GAME_COMPLETE_REWARD, GAME_REWARD_DAILY_CAP, MISSIONS, MissionDef, MissionEvent, loginBonusFor } from './config/progression.js';
+import { MSG, err, jstDateKey, jstWeekKey } from './util.js';
+
+export type Currency = 'CC' | 'EP';
+
+export function balance(db: DB, accountId: number, currency: Currency = 'CC'): number {
+  const r = db.prepare('SELECT balance_after FROM currency_ledger WHERE account_id = ? AND currency = ? ORDER BY id DESC LIMIT 1').get(accountId, currency) as { balance_after: number } | undefined;
+  return r?.balance_after ?? 0;
+}
+
+/** 台帳への記帳（冪等キー重複時は false を返し何もしない） */
+function post(db: DB, accountId: number, currency: Currency, amount: number, type: string, ref: string | null, key: string | null): boolean {
+  if (!Number.isInteger(amount)) throw new Error('amount must be integer');
+  return tx(db, () => {
+    if (key && db.prepare('SELECT 1 FROM currency_ledger WHERE account_id = ? AND idempotency_key = ?').get(accountId, key)) return false;
+    const bal = balance(db, accountId, currency);
+    if (bal + amount < 0) throw err(400, 'insufficient', currency === 'CC' ? MSG.noCC : '交換ポイントが不足しています。');
+    db.prepare('INSERT INTO currency_ledger (account_id, currency, amount, balance_after, transaction_type, reference_id, idempotency_key, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(accountId, currency, amount, bal + amount, type, ref, key, Date.now());
+    return true;
+  });
+}
+
+export const grantCC = (db: DB, id: number, amount: number, type: string, ref: string | null, key: string | null) => post(db, id, 'CC', amount, type, ref, key);
+export const spendCC = (db: DB, id: number, amount: number, type: string, ref: string | null, key: string | null) => post(db, id, 'CC', -amount, type, ref, key);
+
+/** 台帳の整合性検証（残高 = 金額の総和） */
+export function verifyLedger(db: DB, accountId: number): boolean {
+  for (const cur of ['CC', 'EP']) {
+    const rows = db.prepare('SELECT amount, balance_after FROM currency_ledger WHERE account_id = ? AND currency = ? ORDER BY id').all(accountId, cur) as { amount: number; balance_after: number }[];
+    let s = 0;
+    for (const r of rows) { s += r.amount; if (s !== r.balance_after || s < 0) return false; }
+  }
+  return true;
+}
+
+export function history(db: DB, accountId: number, limit = 50) {
+  return db.prepare('SELECT currency, amount, balance_after, transaction_type, reference_id, created_at FROM currency_ledger WHERE account_id = ? ORDER BY id DESC LIMIT ?').all(accountId, limit);
+}
+
+export function ownsItem(db: DB, accountId: number, type: string, id: string): boolean {
+  return !!db.prepare('SELECT 1 FROM inventory WHERE account_id = ? AND item_type = ? AND item_id = ?').get(accountId, type, id);
+}
+
+/** 付与。既に所持していれば false */
+export function grantItem(db: DB, accountId: number, type: string, id: string, source: string): boolean {
+  const r = db.prepare('INSERT OR IGNORE INTO inventory (account_id, item_type, item_id, acquired_at, source) VALUES (?,?,?,?,?)').run(accountId, type, id, Date.now(), source);
+  return Number(r.changes) > 0;
+}
+
+export function inventory(db: DB, accountId: number) {
+  return db.prepare('SELECT item_type, item_id, acquired_at, source FROM inventory WHERE account_id = ? ORDER BY acquired_at').all(accountId);
+}
+
+// ---------------- ガチャ ----------------
+
+function rollRarity(rates: Partial<Record<Rarity, number>>, rand: (n: number) => number): Rarity {
+  // 0.1% 単位の整数抽選で表示確率と一致させる
+  const total = 100_000;
+  let x = rand(total);
+  for (const r of [...RARITIES].reverse()) {
+    const w = Math.round((rates[r] ?? 0) * 1000);
+    if (x < w) return r;
+    x -= w;
+  }
+  throw new Error('rates do not sum to 100');
+}
+
+const atLeastUR = (r: Rarity) => r === 'UR' || r === 'LR';
+
+export interface PullResult { itemId: string; rarity: Rarity; isNew: boolean; points: number; slot: 'normal' | 'guaranteed' | 'pity' }
+
+export function gachaPull(db: DB, accountId: number, bannerId: string, count: 1 | 10, opts: { free?: boolean; key?: string; rand?: (n: number) => number } = {}): { results: PullResult[]; cost: number } {
+  const b = BANNERS.find((x) => x.id === bannerId);
+  if (!b) throw err(404, 'not_found', MSG.notFound);
+  if (count !== 1 && count !== 10) throw err(400, 'invalid', MSG.invalid);
+  const rand = opts.rand ?? randomInt;
+  return tx(db, () => {
+    let cost = count === 10 ? b.costTen : b.costSingle;
+    if (opts.free) {
+      if (!b.freeDaily || count !== 1) throw err(400, 'invalid', MSG.invalid);
+      const fk = `free_gacha:${b.id}:${jstDateKey()}`;
+      if (db.prepare('SELECT 1 FROM gacha_history WHERE account_id = ? AND banner_id = ? AND result_items LIKE ?').get(accountId, fk, '%')) throw err(409, 'claimed', MSG.claimed);
+      cost = 0;
+      db.prepare('INSERT INTO gacha_history (account_id, banner_id, result_items, pull_count, created_at) VALUES (?,?,?,?,?)').run(accountId, fk, '[]', 0, Date.now());
+    }
+    const key = opts.key ? `gacha:${opts.key}` : null;
+    if (cost > 0 && !spendCC(db, accountId, cost, 'gacha', b.id, key)) throw err(409, 'duplicate', MSG.dup);
+    const st = (db.prepare('SELECT * FROM gacha_state WHERE account_id = ? AND pool = ?').get(accountId, b.pool) as { since_lr: number; since_ur: number; total: number } | undefined) ?? { since_lr: 0, since_ur: 0, total: 0 };
+    const results: PullResult[] = [];
+    for (let i = 0; i < count; i++) {
+      let slot: PullResult['slot'] = 'normal';
+      let rarity: Rarity;
+      if (b.pity.lr && st.since_lr + 1 >= b.pity.lr) { rarity = 'LR'; slot = 'pity'; }
+      else if (b.pity.ur && st.since_ur + 1 >= b.pity.ur) {
+        const urRates: Partial<Record<Rarity, number>> = {};
+        const sum = (b.rates.UR ?? 0) + (b.rates.LR ?? 0);
+        if (b.rates.LR) urRates.LR = (b.rates.LR / sum) * 100;
+        urRates.UR = 100 - (urRates.LR ?? 0);
+        rarity = rollRarity(urRates, rand); slot = 'pity';
+      } else if (count === 10 && i === 9) { rarity = rollRarity(b.guaranteedRates, rand); slot = 'guaranteed'; }
+      else rarity = rollRarity(b.rates, rand);
+      st.total++;
+      st.since_lr = rarity === 'LR' ? 0 : st.since_lr + 1;
+      st.since_ur = atLeastUR(rarity) ? 0 : st.since_ur + 1;
+      const pool = poolItems(b, rarity);
+      const itemId = pool[rand(pool.length)];
+      const type = b.kind === 'character' ? 'character' : 'costume';
+      const isNew = grantItem(db, accountId, type, itemId, `gacha:${b.id}`);
+      let points = 0;
+      if (!isNew) {
+        points = DUPLICATE_POINTS[rarity];
+        post(db, accountId, 'EP', points, 'duplicate', itemId, null);
+      }
+      results.push({ itemId, rarity, isNew, points, slot });
+    }
+    db.prepare('INSERT INTO gacha_state (account_id, pool, since_lr, since_ur, total) VALUES (?,?,?,?,?) ON CONFLICT(account_id, pool) DO UPDATE SET since_lr=excluded.since_lr, since_ur=excluded.since_ur, total=excluded.total')
+      .run(accountId, b.pool, st.since_lr, st.since_ur, st.total);
+    db.prepare('INSERT INTO gacha_history (account_id, banner_id, result_items, pull_count, created_at) VALUES (?,?,?,?,?)').run(accountId, b.id, JSON.stringify(results), count, Date.now());
+    return { results, cost };
+  });
+}
+
+export function gachaState(db: DB, accountId: number) {
+  const rows = db.prepare('SELECT pool, since_lr, since_ur, total FROM gacha_state WHERE account_id = ?').all(accountId) as { pool: string; since_lr: number; since_ur: number; total: number }[];
+  const freeUsed = BANNERS.filter((b) => b.freeDaily).filter((b) => !!db.prepare('SELECT 1 FROM gacha_history WHERE account_id = ? AND banner_id = ?').get(accountId, `free_gacha:${b.id}:${jstDateKey()}`)).map((b) => b.id);
+  return { pools: rows, freeUsed };
+}
+
+/** 提供割合（個別アイテム単位） */
+export function bannerRates(b: Banner) {
+  const items: { itemId: string; rarity: Rarity; rate: number; guaranteedRate: number }[] = [];
+  for (const r of RARITIES) {
+    const pool = poolItems(b, r);
+    for (const id of pool) items.push({ itemId: id, rarity: r, rate: (b.rates[r] ?? 0) / pool.length, guaranteedRate: (b.guaranteedRates[r] ?? 0) / pool.length });
+  }
+  return items;
+}
+
+// ---------------- ショップ・交換 ----------------
+
+export function shopPrice(type: string, id: string): number | null {
+  if (type === 'character') { const c = CHARACTERS.find((x) => x.id === id); return c ? CHARACTER_PRICE[c.rarity] : null; }
+  if (type === 'costume') { const c = COSTUMES.find((x) => x.id === id && x.acquisition !== 'default' && x.acquisition !== 'login'); return c ? COSTUME_PRICE[c.rarity] : null; }
+  const c = COSMETICS.find((x) => x.id === id && x.type === type && !x.initial);
+  return c ? c.price : null;
+}
+
+export function shopBuy(db: DB, accountId: number, type: string, id: string, key?: string) {
+  const price = shopPrice(type, id);
+  if (price === null) throw err(404, 'not_found', MSG.notFound);
+  return tx(db, () => {
+    if (ownsItem(db, accountId, type, id)) throw err(409, 'owned', 'すでに所持しています。');
+    if (type === 'costume') {
+      const c = COSTUMES.find((x) => x.id === id)!;
+      if (!ownsItem(db, accountId, 'character', c.characterId)) throw err(400, 'need_character', 'キャラクターを所持していません。');
+    }
+    if (!spendCC(db, accountId, price, 'shop', `${type}:${id}`, key ? `shop:${key}` : null)) throw err(409, 'duplicate', MSG.dup);
+    grantItem(db, accountId, type, id, 'shop');
+    return { price, balance: balance(db, accountId) };
+  });
+}
+
+export function exchangeCharacter(db: DB, accountId: number, characterId: string) {
+  const c = CHARACTERS.find((x) => x.id === characterId);
+  if (!c) throw err(404, 'not_found', MSG.notFound);
+  return tx(db, () => {
+    if (ownsItem(db, accountId, 'character', c.id)) throw err(409, 'owned', 'すでに所持しています。');
+    post(db, accountId, 'EP', -EXCHANGE_COST[c.rarity], 'exchange', c.id, null);
+    grantItem(db, accountId, 'character', c.id, 'exchange');
+    return { cost: EXCHANGE_COST[c.rarity], ep: balance(db, accountId, 'EP') };
+  });
+}
+
+// ---------------- ログイン報酬 ----------------
+
+export function claimLoginBonus(db: DB, accountId: number) {
+  const dateKey = jstDateKey();
+  return tx(db, () => {
+    if (db.prepare('SELECT 1 FROM login_bonus WHERE account_id = ? AND date_key = ?').get(accountId, dateKey)) throw err(409, 'claimed', MSG.claimed);
+    const n = (db.prepare('SELECT COUNT(*) AS c FROM login_bonus WHERE account_id = ?').get(accountId) as { c: number }).c;
+    const day = (n % 30) + 1; // 途切れても没収・リセットしない累計方式
+    db.prepare('INSERT INTO login_bonus (account_id, date_key, cycle_day, created_at) VALUES (?,?,?,?)').run(accountId, dateKey, day, Date.now());
+    const reward = loginBonusFor(day);
+    let cc = reward.cc;
+    let costume: string | undefined;
+    if (reward.costume) {
+      if (grantItem(db, accountId, 'costume', reward.costume, 'login')) costume = reward.costume;
+      else cc += 3000;
+    }
+    grantCC(db, accountId, cc, 'login_bonus', dateKey, `login:${dateKey}`);
+    return { day, cc, costume };
+  });
+}
+
+export function loginBonusStatus(db: DB, accountId: number) {
+  const n = (db.prepare('SELECT COUNT(*) AS c FROM login_bonus WHERE account_id = ?').get(accountId) as { c: number }).c;
+  const claimedToday = !!db.prepare('SELECT 1 FROM login_bonus WHERE account_id = ? AND date_key = ?').get(accountId, jstDateKey());
+  return { totalDays: n, nextDay: (n % 30) + (claimedToday ? 0 : 1), claimedToday, rewards: Array.from({ length: 30 }, (_, i) => loginBonusFor(i + 1)) };
+}
+
+// ---------------- ミッション ----------------
+
+const periodKey = (m: MissionDef) => (m.period === 'daily' ? jstDateKey() : m.period === 'weekly' ? jstWeekKey() : 'long');
+
+export function recordMissionEvent(db: DB, accountId: number, event: MissionEvent, amount = 1) {
+  if (amount <= 0) return;
+  for (const m of MISSIONS) {
+    if (m.event !== event) continue;
+    db.prepare('INSERT INTO user_missions (account_id, mission_id, period_key, progress) VALUES (?,?,?,?) ON CONFLICT(account_id, mission_id, period_key) DO UPDATE SET progress = progress + excluded.progress')
+      .run(accountId, m.id, periodKey(m), amount);
+  }
+}
+
+export function missionList(db: DB, accountId: number) {
+  const chars = (db.prepare("SELECT COUNT(*) AS c FROM inventory WHERE account_id = ? AND item_type = 'character'").get(accountId) as { c: number }).c;
+  const rows = new Map<string, { progress: number; claimed_at: number | null }>();
+  for (const m of MISSIONS) {
+    const r = db.prepare('SELECT progress, claimed_at FROM user_missions WHERE account_id = ? AND mission_id = ? AND period_key = ?').get(accountId, m.id, periodKey(m)) as { progress: number; claimed_at: number | null } | undefined;
+    rows.set(m.id, r ?? { progress: 0, claimed_at: null });
+  }
+  const done = (id: string) => { const m = MISSIONS.find((x) => x.id === id)!; return rows.get(id)!.progress >= m.target; };
+  return MISSIONS.map((m) => {
+    let progress = rows.get(m.id)!.progress;
+    if (m.event === 'characters') progress = chars;
+    if (m.event === 'allDaily') progress = MISSIONS.filter((x) => x.period === 'daily' && x.event !== 'allDaily').filter((x) => done(x.id)).length;
+    if (m.event === 'allWeekly') progress = MISSIONS.filter((x) => x.period === 'weekly' && x.event !== 'allWeekly').filter((x) => done(x.id)).length;
+    return { ...m, progress: Math.min(progress, m.target), claimed: !!rows.get(m.id)!.claimed_at, completed: progress >= m.target };
+  });
+}
+
+export function claimMission(db: DB, accountId: number, missionId: string) {
+  return tx(db, () => {
+    const m = missionList(db, accountId).find((x) => x.id === missionId);
+    if (!m) throw err(404, 'not_found', MSG.notFound);
+    if (m.claimed) throw err(409, 'claimed', MSG.claimed);
+    if (!m.completed) throw err(400, 'incomplete', 'まだ達成していません。');
+    const pk = periodKey(m);
+    db.prepare('INSERT INTO user_missions (account_id, mission_id, period_key, progress, claimed_at) VALUES (?,?,?,?,?) ON CONFLICT(account_id, mission_id, period_key) DO UPDATE SET claimed_at = excluded.claimed_at')
+      .run(accountId, m.id, pk, m.progress, Date.now());
+    if (!grantCC(db, accountId, m.reward, 'mission', m.id, `mission:${m.id}:${pk}`)) throw err(409, 'claimed', MSG.claimed);
+    return { reward: m.reward };
+  });
+}
+
+/** 対局完了報酬（1日上限あり・放置判定済みの対局のみ呼ぶ） */
+export function rewardGameCompletion(db: DB, accountId: number, matchId: string): number {
+  const today = jstDateKey();
+  const start = Date.parse(today + 'T00:00:00+09:00');
+  const n = (db.prepare("SELECT COUNT(*) AS c FROM currency_ledger WHERE account_id = ? AND transaction_type = 'game_complete' AND created_at >= ?").get(accountId, start) as { c: number }).c;
+  if (n >= GAME_REWARD_DAILY_CAP) return 0;
+  return grantCC(db, accountId, GAME_COMPLETE_REWARD, 'game_complete', matchId, `game:${matchId}`) ? GAME_COMPLETE_REWARD : 0;
+}
+
+export function economyStats(db: DB) {
+  const q = (sql: string) => db.prepare(sql).get() as Record<string, number>;
+  return {
+    accounts: q('SELECT COUNT(*) AS n FROM accounts').n,
+    ccGranted: q("SELECT COALESCE(SUM(amount),0) AS n FROM currency_ledger WHERE currency='CC' AND amount > 0").n,
+    ccSpent: -q("SELECT COALESCE(SUM(amount),0) AS n FROM currency_ledger WHERE currency='CC' AND amount < 0").n,
+    avgBalance: q("SELECT COALESCE(AVG(b),0) AS n FROM (SELECT (SELECT balance_after FROM currency_ledger l2 WHERE l2.account_id=a.id AND currency='CC' ORDER BY id DESC LIMIT 1) AS b FROM accounts a)").n,
+    gachaPulls: q('SELECT COALESCE(SUM(pull_count),0) AS n FROM gacha_history').n,
+    shopPurchases: q("SELECT COUNT(*) AS n FROM currency_ledger WHERE transaction_type='shop'").n,
+    missionClaims: q('SELECT COUNT(*) AS n FROM user_missions WHERE claimed_at IS NOT NULL').n,
+    charactersOwnedAvg: q("SELECT COALESCE(AVG(c),0) AS n FROM (SELECT COUNT(*) AS c FROM inventory WHERE item_type='character' GROUP BY account_id)").n,
+    totalCharacters: CHARACTERS.length,
+  };
+}
