@@ -49,8 +49,11 @@ export function validCpu(c: unknown, fallbackChar?: string): CpuConfig & { chara
 
 const BOT_NAME_A = ['ハル', 'ソラ', 'ミナト', 'ユウ', 'カイ', 'レン', 'アオイ', 'ヒナ', 'ツバサ', 'ナギ', 'しろくま', 'こはく', 'もち', 'たぬき', 'Kei', 'Ren', 'Yuki', 'Sora', 'Taku', 'Mio', 'nao', 'riku', '雀士', '東風', '白板', '一盃口', '赤ドラ', 'ねこ', 'ぽん太', 'リーチ'];
 const BOT_NAME_B = ['', '', '', '_', 'さん', '丸', '改', 'mj', '24', '07', '99', '123', 'Z', 'X'];
-function botName(): string {
-  const n = BOT_NAME_A[randomInt(BOT_NAME_A.length)] + BOT_NAME_B[randomInt(BOT_NAME_B.length)];
+function botName(usedBases: Set<string>): string {
+  const pool = BOT_NAME_A.filter((a) => !usedBases.has(a));
+  const a = pool[randomInt(pool.length)];
+  usedBases.add(a);
+  const n = a + BOT_NAME_B[randomInt(BOT_NAME_B.length)];
   return randomInt(3) === 0 ? n + String(randomInt(1000)) : n;
 }
 /** 段位(0=新人…21=雀神) → CPUレベル(1..MAX_LEVEL) */
@@ -192,7 +195,7 @@ export class MatchManager {
     const lv = Math.max(1, Math.min(MAX_LEVEL, level + randomInt(3) - 1));
     const pers = Object.keys(PERSONALITIES) as PersonalityId[];
     let name = '';
-    do name = botName(); while (used.has(name));
+    do name = botName(used); while (used.has(name));
     used.add(name);
     const ch = CHARACTERS[randomInt(CHARACTERS.length)];
     return { accountId: null, publicId: null, name, characterId: ch.id, costumeId: `${ch.id}_default`, cpu: { level: lv, personality: pers[randomInt(pers.length)] } };
