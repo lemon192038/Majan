@@ -108,7 +108,9 @@ export class GameRoom {
     const did = this.decisionId;
     if (s.cpu) {
       const { cpuMinMs, cpuMaxMs } = this.timing;
-      const delay = cpuMinMs + randomInt(Math.max(1, cpuMaxMs - cpuMinMs));
+      const span = Math.max(1, cpuMaxMs - cpuMinMs);
+      // 段位戦ボットは人間らしい思考時間（約0.9〜3.2秒）
+      const delay = this.mode === 'ranked' ? Math.round(cpuMinMs * 1.8) + randomInt(span * 4) : cpuMinMs + randomInt(span);
       this.timers.set(seat, setTimeout(() => this.cpuAct(seat, did), delay));
       return;
     }
@@ -192,7 +194,7 @@ export class GameRoom {
       rules: this.rules,
       roundLabel: roundLabel(r.roundWind, r.roundNumber, r.honba),
       allLast: this.game.isAllLast(),
-      players: this.seats.map((s) => ({ name: s.name, publicId: s.publicId, characterId: s.characterId, costumeId: s.costumeId, isCpu: !!s.cpu, cpu: s.cpu, connected: s.cpu ? true : s.connected })),
+      players: this.seats.map((s) => ({ name: s.name, publicId: s.publicId, characterId: s.characterId, costumeId: s.costumeId, isCpu: this.mode === 'ranked' ? false : !!s.cpu, cpu: this.mode === 'ranked' ? null : s.cpu, connected: s.cpu ? true : s.connected })),
       view,
       finished: this.finished,
       startedAt: this.startedAt,

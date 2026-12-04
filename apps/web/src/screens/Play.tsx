@@ -60,7 +60,7 @@ export function Play(p: { tab?: string }) {
   const [rooms, setRooms] = useState<any[]>([]);
   useEffect(() => { if (tab === 'friend') void call(api('/api/rooms')).then((r) => r && setRooms(r)); }, [tab]);
   useEffect(() => () => { if (queue?.status === 'waiting') void api('/api/queue/leave', {}); }, [queue]);
-  useEffect(() => onWs((m) => { if (m.t === 'matchFound') setQueue(null); }), []);
+  useEffect(() => onWs((m) => { if (m.t === 'matchFound') setQueue(null); if (m.t === 'queueError') { setQueue(null); showToast(m.message); } }), []);
 
   const startCpu = async () => {
     localStorage.setItem(LAST_CPU_KEY, JSON.stringify({ players, length, rules, cpus }));
@@ -119,7 +119,7 @@ export function Play(p: { tab?: string }) {
         <h2>段位戦</h2>
         {common}
         <p class="muted">現在の段位: 四麻 {me.value.ranks[4].tierName}（{me.value.ranks[4].points}pt） / 三麻 {me.value.ranks[3].tierName}（{me.value.ranks[3].points}pt）</p>
-        <p class="muted">段位戦は人間のプレイヤーのみでマッチングします（標準ルール固定）。アシストは全員共通の範囲（待ち牌表示のみ）です。</p>
+        <p class="muted">段位戦は標準ルール固定です。待ち時間が長いときは、あなたの段位に近い実力の対戦相手（AIを含む）とマッチングします。AIは公開情報のみで打牌し、不正な情報は一切参照しません。アシストは全員共通の範囲（待ち牌表示のみ）です。</p>
         {queue ? (
           <div class="row"><b>マッチング中… {queue.waiting}/{queue.need}人</b><span class="spacer" /><button class="btn" onClick={async () => { await api('/api/queue/leave', {}); setQueue(null); }}>キャンセル</button></div>
         ) : <button class="btn primary" style={{ width: '100%' }} onClick={joinQueue}>マッチング開始</button>}

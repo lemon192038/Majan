@@ -47,10 +47,25 @@ export function validCpu(c: unknown, fallbackChar?: string): CpuConfig & { chara
   return { level, personality, characterId };
 }
 
+const BOT_NAME_A = ['ハル', 'ソラ', 'ミナト', 'ユウ', 'カイ', 'レン', 'アオイ', 'ヒナ', 'ツバサ', 'ナギ', 'しろくま', 'こはく', 'もち', 'たぬき', 'Kei', 'Ren', 'Yuki', 'Sora', 'Taku', 'Mio', 'nao', 'riku', '雀士', '東風', '白板', '一盃口', '赤ドラ', 'ねこ', 'ぽん太', 'リーチ'];
+const BOT_NAME_B = ['', '', '', '_', 'さん', '丸', '改', 'mj', '24', '07', '99', '123', 'Z', 'X'];
+function botName(): string {
+  const n = BOT_NAME_A[randomInt(BOT_NAME_A.length)] + BOT_NAME_B[randomInt(BOT_NAME_B.length)];
+  return randomInt(3) === 0 ? n + String(randomInt(1000)) : n;
+}
+/** 段位(0=新人…21=雀神) → CPUレベル(1..MAX_LEVEL) */
+export function botLevelForTier(tier: number): number {
+  const t = Math.max(0, Math.min(21, tier));
+  return Math.max(1, Math.min(MAX_LEVEL, 3 + Math.round((t / 21) * (MAX_LEVEL - 4))));
+}
+
 export class MatchManager {
   rooms = new Map<string, GameRoom>();
   friendRooms = new Map<string, FriendRoom>();
   queues = new Map<string, number[]>();
+  /** 段位戦: 人間が揃わないとき、この時間待ったら実力相当のボットで補充する */
+  botFillMs = 15000;
+  private fillTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** accountId → 送信関数群（WebSocket） */
   sockets = new Map<number, Set<(m: unknown) => void>>();
   timing?: RoomTiming;
@@ -124,6 +139,7 @@ export class MatchManager {
     this.queues.set(key, q);
     if (q.length >= players) {
       const ids = q.splice(0, players);
+      this.resetFillTimer(key, players, length);
       const seats: FriendRoomSeat[] = [];
       for (const id of ids) {
         const a = (await this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id)) as unknown as Account;
@@ -132,11 +148,63 @@ export class MatchManager {
       const room = await this.createGame('ranked', makeRules(players, { length }), seats, false);
       return { status: 'matched', matchId: room.id };
     }
+    if (!this.fillTimers.has(key)) this.resetFillTimer(key, players, length);
     return { status: 'waiting', waiting: q.length, need: players };
   }
 
+  private resetFillTimer(key: string, players: 3 | 4, length: 'tonpuu' | 'hanchan') {
+    const t = this.fillTimers.get(key);
+    if (t) clearTimeout(t);
+    this.fillTimers.delete(key);
+    if (!this.queues.get(key)?.length) return;
+    this.fillTimers.set(key, setTimeout(() => {
+      this.fillTimers.delete(key);
+      void this.fillWithBots(key, players, length).catch(() => undefined);
+    }, this.botFillMs));
+  }
+
+  /** 待機中の人間（最大 players 人）を取り出し、残り席を実力相当のボットで埋めて段位戦を開始 */
+  private async fillWithBots(key: string, players: 3 | 4, length: 'tonpuu' | 'hanchan') {
+    const q = this.queues.get(key) ?? [];
+    const ids = q.splice(0, players).filter((id) => !this.activeMatchOf(id));
+    this.resetFillTimer(key, players, length);
+    if (!ids.length) return;
+    const seats: FriendRoomSeat[] = [];
+    let tierSum = 0;
+    for (const id of ids) {
+      const a = (await this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id)) as unknown as Account;
+      seats.push(await this.humanSeat(a));
+      const rp = await this.db.prepare('SELECT tier FROM rank_profiles WHERE account_id = ? AND players = ? AND season_id = ?').get(id, players, CURRENT_SEASON) as { tier: number } | undefined;
+      tierSum += rp?.tier ?? 0;
+    }
+    const level = botLevelForTier(tierSum / ids.length);
+    const used = new Set(seats.map((s) => s.name));
+    while (seats.length < players) seats.push(this.rankedBotSeat(level, used));
+    try {
+      await this.createGame('ranked', makeRules(players, { length }), seats, false);
+    } catch (e) {
+      for (const id of ids) this.push(id, { t: 'queueError', message: (e as Error).message });
+    }
+  }
+
+  /** 段位戦ボット: プレイヤーと同じ見た目（CPU表記なし）。強さは内部設定のみ */
+  private rankedBotSeat(level: number, used: Set<string>): FriendRoomSeat {
+    const lv = Math.max(1, Math.min(MAX_LEVEL, level + randomInt(3) - 1));
+    const pers = Object.keys(PERSONALITIES) as PersonalityId[];
+    let name = '';
+    do name = botName(); while (used.has(name));
+    used.add(name);
+    const ch = CHARACTERS[randomInt(CHARACTERS.length)];
+    return { accountId: null, publicId: null, name, characterId: ch.id, costumeId: `${ch.id}_default`, cpu: { level: lv, personality: pers[randomInt(pers.length)] } };
+  }
+
   leaveQueue(accountId: number) {
-    for (const q of this.queues.values()) { const i = q.indexOf(accountId); if (i >= 0) q.splice(i, 1); }
+    for (const [key, q] of this.queues) {
+      const i = q.indexOf(accountId);
+      if (i < 0) continue;
+      q.splice(i, 1);
+      if (!q.length) { const t = this.fillTimers.get(key); if (t) clearTimeout(t); this.fillTimers.delete(key); }
+    }
   }
 
   // ---------- 友人戦 ----------

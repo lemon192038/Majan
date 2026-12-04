@@ -6,6 +6,8 @@ import { createApp } from '../src/app.js';
 import { gachaPull, verifyLedger, balance, grantCC } from '../src/economy.js';
 import { BANNERS } from '../src/config/catalog.js';
 import { applyRankPoints, TIERS } from '../src/config/progression.js';
+import { botLevelForTier } from '../src/match/manager.js';
+import { MAX_LEVEL } from '@mc/ai';
 
 let base = '';
 let app: ReturnType<typeof createApp>;
@@ -264,5 +266,23 @@ describe('対局（サーバー権威）', () => {
     expect(rr.mode).toBe('ranked');
     expect(rr.seats.every((x) => x.cpu === null)).toBe(true);
     rr.dispose();
+    // 人間が揃わなければ実力相当のボットで補充（CPU表記なし）
+    app.mm.botFillMs = 30;
+    const b1 = await user('bf1');
+    const w = await api('/api/queue/join', { token: b1.token, body: { players: 4, length: 'tonpuu' } });
+    expect(w.data.status).toBe('waiting');
+    let br: any;
+    for (let i = 0; i < 100 && !(br = app.mm.activeMatchOf(b1.account.id)); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(br).toBeTruthy();
+    const bg = app.mm.rooms.get(br)!;
+    expect(bg.mode).toBe('ranked');
+    expect(bg.seats.filter((x) => x.cpu).length).toBe(3);
+    const st = bg.stateFor(b1.account.id) as any;
+    expect(st.players.every((p: any) => p.isCpu === false && p.cpu === null && !/CPU/.test(p.name))).toBe(true);
+    bg.dispose();
+    // 段位→ボットレベル
+    expect(botLevelForTier(0)).toBe(3);
+    expect(botLevelForTier(21)).toBe(MAX_LEVEL - 1);
+    app.mm.botFillMs = 15000;
   });
 });

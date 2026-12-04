@@ -150,7 +150,12 @@ export function createCore(opts: CoreOptions) {
   route('GET', '/api/matches', true, async (c) => {
     const rows = await db.prepare(`SELECT m.id, m.mode, m.players, m.length, m.started_at, m.ended_at, mp.seat, mp.rank, mp.final_points, mp.final_score FROM match_players mp JOIN matches m ON m.id = mp.match_id WHERE mp.account_id = ? AND m.status = 'finished' ORDER BY m.started_at DESC LIMIT 50`).all(need(c).id) as { id: string }[];
     const out = [];
-    for (const r of rows) out.push({ ...r, seats: await db.prepare('SELECT seat, display_name, character_id, rank, final_points, final_score, cpu_config FROM match_players WHERE match_id = ? ORDER BY seat').all(r.id) });
+    for (const r of rows) {
+      const seats = await db.prepare('SELECT seat, display_name, character_id, rank, final_points, final_score, cpu_config FROM match_players WHERE match_id = ? ORDER BY seat').all(r.id) as { cpu_config: unknown }[];
+      // 段位戦のボットは表示上プレイヤーと区別しない
+      if ((r as unknown as { mode: string }).mode === 'ranked') for (const s of seats) s.cpu_config = null;
+      out.push({ ...r, seats });
+    }
     return out;
   });
   const participantReplay = async (c: Ctx) => {
@@ -164,7 +169,8 @@ export function createCore(opts: CoreOptions) {
   route('GET', '/api/replays/:id', true, async (c) => {
     const { rec, verified, seat } = await participantReplay(c);
     const m = await db.prepare('SELECT mode FROM matches WHERE id = ?').get(c.params[0]) as { mode: string };
-    const players = await db.prepare('SELECT seat, display_name, character_id, rank, final_points, final_score, cpu_config FROM match_players WHERE match_id = ? ORDER BY seat').all(c.params[0]);
+    const players = await db.prepare('SELECT seat, display_name, character_id, rank, final_points, final_score, cpu_config FROM match_players WHERE match_id = ? ORDER BY seat').all(c.params[0]) as { cpu_config: unknown }[];
+    if (m.mode === 'ranked') for (const p of players) p.cpu_config = null;
     // CPU思考の説明は CPU 戦のみ公開
     if (m.mode !== 'cpu') delete rec.cpuReasons;
     return { record: rec, verified, mySeat: seat, players, mode: m.mode };

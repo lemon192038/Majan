@@ -1,5 +1,7 @@
 # PROGRESS
 
+## 段位戦ボット補充（D-050）: 実装・テスト済み（15秒で実力相当ボット補充、CPU表記なし）。本番確認は次項。
+
 ## 実装済み（テスト済み）
 - Phase 0: 調査・計画（docs/PROJECT_AUDIT.md, IMPLEMENTATION_PLAN.md, DECISIONS.md）
 - Phase 1: 麻雀エンジン `packages/engine`（62テスト）
