@@ -469,3 +469,32 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .q-low .mv-rays { animation-duration: 40s; }
 .q-low .g-circle { filter: none; }
 @media (prefers-reduced-motion: reduce) { .g-cam, .mv-world, .mv-rays { animation: none !important; } }
+
+/* ================= 対局演出（打牌・鳴き・リーチ） ================= */
+.river .rv { display: inline-flex; }
+.tile.pending, .meld.pending { visibility: hidden; }
+.fly-tile { position: absolute; left: 0; top: 0; z-index: 40; pointer-events: none; will-change: transform; }
+.fly-tile > .rv, .fly-tile > .tile { display: inline-flex; }
+.tile.land { animation: t-land .22s ease-out; }
+@keyframes t-land { 0% { translate: 0 -3px; } 45% { translate: 0 1px; } 100% { translate: 0 0; } }
+.tile.stand.drawn { margin-left: calc(var(--tile-w) * .35); }
+.meld.m-in { animation: m-in .32s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes m-in { from { opacity: 0; translate: 0 calc(var(--tile-w) * .6); scale: .85; } }
+.kstack { position: relative; display: inline-flex; }
+.kstack > .tile.kk-add { position: absolute; left: 0; top: 0; translate: 0 calc(var(--tile-w) * -1.02); }
+.z-melds { flex-wrap: nowrap; }
+.z-stick { animation: stick-in .45s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes stick-in { from { opacity: 0; scale: 1.8; } }
+.call-pop { position: absolute; z-index: 45; pointer-events: none; font-size: clamp(30px, 6.5vmin, 64px); font-weight: 900; letter-spacing: .06em; color: #fff; -webkit-text-stroke: 2px #1a1240; paint-order: stroke fill; text-shadow: 0 0 12px rgba(120, 200, 255, .9), 0 4px 0 #1a1240; animation: call-pop 1s cubic-bezier(.2, 1.5, .4, 1) both; white-space: nowrap; }
+.call-pop.k-pon, .call-pop.k-chi { color: #fff2a8; text-shadow: 0 0 14px #ffb020, 0 4px 0 #3a1a00; }
+.call-pop.k-minkan, .call-pop.k-ankan, .call-pop.k-kakan { color: #d6f0ff; text-shadow: 0 0 14px #40a0ff, 0 4px 0 #001a40; }
+.call-pop.k-riichi { color: #ffe0e8; text-shadow: 0 0 16px #ff3060, 0 4px 0 #400010; }
+.call-pop.bottom { left: 50%; bottom: 22%; translate: -50% 0; }
+.call-pop.top { left: 50%; top: 14%; translate: -50% 0; }
+.call-pop.left { left: 12%; top: 42%; }
+.call-pop.right { right: 12%; top: 42%; }
+@keyframes call-pop { 0% { opacity: 0; scale: 2.2; } 18% { opacity: 1; scale: .92; } 28% { scale: 1.04; } 36% { scale: 1; } 80% { opacity: 1; } 100% { opacity: 0; scale: 1.05; } }
+.fx-fast .call-pop { animation-duration: .65s; }
+.fx-fastest .call-pop { animation-duration: .4s; }
+.fx-off .call-pop, .fx-off .meld.m-in, .fx-off .tile.land, .fx-off .z-stick { animation: none; }
+.z-melds { --tile-w: calc(var(--tw0) * .8); }

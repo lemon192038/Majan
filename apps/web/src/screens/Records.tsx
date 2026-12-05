@@ -101,7 +101,7 @@ export function Replay(p: { id: string }) {
           return (
             <div class="panel" style={{ padding: 8 }}>
               <div class="row"><b>{WIND[(s - round.dealer + n) % n]} {players[s].display_name}</b><span>{round.points[s].toLocaleString()}</span>{pl.riichi && <span class="riichi-stick" />}{pos(s) === 0 && <span class="chip">視点</span>}</div>
-              <div class="row" style={{ gap: 2 }}>{[...pl.hand].sort((a, b) => a - b).map((t) => <Tile id={t} size={pos(s) === 0 ? undefined : 'sm'} players={n} />)}<span style={{ width: 8 }} />{pl.melds.map((m) => <MeldView m={m} size="sm" players={n} />)}</div>
+              <div class="row" style={{ gap: 2 }}>{[...pl.hand].sort((a, b) => a - b).map((t) => <Tile id={t} size={pos(s) === 0 ? undefined : 'sm'} players={n} />)}<span style={{ width: 8 }} />{pl.melds.map((m) => <MeldView m={m} size="sm" players={n} seat={s} n={n} />)}</div>
               <River discards={pl.discards} size="xs" players={n} />
             </div>
           );

@@ -76,15 +76,15 @@ function Face(p: { suit: number; num: number; red: boolean }) {
 }
 
 /** 牌の描画。id = 物理牌ID（赤判定に使用）, kind 指定時は牌種のみ */
-export function Tile(p: { id?: TileId; kind?: number; size?: 'sm' | 'xs'; back?: boolean; sel?: boolean; hint?: boolean; dim?: boolean; side?: boolean; tsumogiri?: boolean; aka?: boolean; players?: number }) {
-  if (p.back) return <span class={`tile back ${p.size ?? ''}`} aria-label="伏せ牌" />;
+export function Tile(p: { id?: TileId; kind?: number; size?: 'sm' | 'xs'; back?: boolean; sel?: boolean; hint?: boolean; dim?: boolean; side?: boolean; tsumogiri?: boolean; aka?: boolean; players?: number; cls?: string; dk?: string }) {
+  if (p.back) return <span class={`tile back ${p.size ?? ''} ${p.cls ?? ''}`} data-k={p.dk} aria-label="伏せ牌" />;
   const k = p.kind ?? kindOf(p.id!);
   const s = suitOf(k);
   const red = p.id !== undefined && p.aka !== false && isRedTile(p.id, p.players);
-  const cls = ['tile', SUIT[s], s === 3 ? `z${k - 26}` : '', p.size ?? '', red ? 'red' : '', p.sel ? 'sel' : '', p.hint ? 'hint' : '', p.dim ? 'dim' : '', p.side ? 'side' : '', p.tsumogiri ? 'tsumogiri' : ''].join(' ');
+  const cls = ['tile', SUIT[s], s === 3 ? `z${k - 26}` : '', p.size ?? '', red ? 'red' : '', p.sel ? 'sel' : '', p.hint ? 'hint' : '', p.dim ? 'dim' : '', p.side ? 'side' : '', p.tsumogiri ? 'tsumogiri' : '', p.cls ?? ''].join(' ');
   const label = s === 3 ? HONOR[k - 27] : `${red ? '赤' : ''}${KANJI[numOf(k) - 1]}${SUIT_JA[s]}`;
   return (
-    <span class={cls} aria-label={label}>
+    <span class={cls} aria-label={label} data-k={p.dk}>
       {s === 3 ? <span class="n">{k === 31 ? '' : HONOR[k - 27]}</span>
         : s === 0 ? <><span class="n">{KANJI[numOf(k) - 1]}</span><span class="s">{SUIT_JA[s]}</span></>
           : <Face suit={s} num={numOf(k)} red={red} />}

@@ -22,6 +22,37 @@ export interface Listener { accountId: number | null; send: (msg: unknown) => vo
 export interface RoomTiming { turnMs: number; callMs: number; awayMs: number; cpuMinMs: number; cpuMaxMs: number; roundEndMs: number }
 export const DEFAULT_TIMING: RoomTiming = { turnMs: 20000, callMs: 10000, awayMs: 3000, cpuMinMs: 500, cpuMaxMs: 1100, roundEndMs: 8500 };
 
+export type PublicEvent =
+  | { i: number; t: 'draw'; seat: number; rinshan: boolean }
+  | { i: number; t: 'discard'; seat: number; tile: number; riichi: boolean; tsumogiri: boolean; di: number }
+  | { i: number; t: 'riichi'; seat: number }
+  | { i: number; t: 'dora' }
+  | { i: number; t: 'call'; seat: number; meld: { type: string; tiles: number[]; called?: number; from?: number }; mi: number };
+
+/** 局のイベント列 → 演出用の公開イベント（非公開情報を含めない純粋関数） */
+export function publicEventList(events: Round['events']): PublicEvent[] {
+    const out: PublicEvent[] = [];
+    const dc = [0, 0, 0, 0];
+    const meldKinds: number[][] = [[], [], [], []];
+    events.forEach((e, i) => {
+      switch (e.t) {
+        case 'draw': out.push({ i, t: 'draw', seat: e.seat, rinshan: e.rinshan }); break;
+        case 'discard': out.push({ i, t: 'discard', seat: e.seat, tile: e.tile, riichi: e.riichi, tsumogiri: e.tsumogiri, di: dc[e.seat]++ }); break;
+        case 'riichiAccepted': out.push({ i, t: 'riichi', seat: e.seat }); break;
+        case 'dora': out.push({ i, t: 'dora' }); break;
+        case 'call': {
+          const k = Math.floor(e.meld.tiles[0] / 4);
+          let mi: number;
+          if (e.meld.type === 'kakan') mi = meldKinds[e.seat].indexOf(k);
+          else { mi = meldKinds[e.seat].length; meldKinds[e.seat].push(k); }
+          out.push({ i, t: 'call', seat: e.seat, meld: { ...e.meld, tiles: e.meld.tiles.slice() }, mi });
+          break;
+        }
+      }
+    });
+  return out;
+}
+
 export interface ChatEntry { seat: number | null; name: string; accountId: number | null; type: string; content: string; at: number }
 
 /**
@@ -183,6 +214,20 @@ export class GameRoom {
     this.opts.onEnd?.(this);
   }
 
+  private evCache: { round: unknown; len: number; list: PublicEvent[] } = { round: null, len: -1, list: [] };
+  /**
+   * 演出用の公開イベント列（対局ロジックで確定済みの行動のみ）。
+   * ツモ牌・手牌など非公開情報は含めない。di=河の位置、mi=副露の位置。
+   */
+  publicEvents(): PublicEvent[] {
+    const r = this.game.round;
+    if (this.evCache.round === r && this.evCache.len === r.events.length) return this.evCache.list;
+    const out = publicEventList(r.events);
+    const list = out.slice(-24);
+    this.evCache = { round: r, len: r.events.length, list };
+    return list;
+  }
+
   stateFor(accountId: number | null) {
     const seat = this.seatOf(accountId);
     const r = this.game.round;
@@ -200,6 +245,7 @@ export class GameRoom {
       startedAt: this.startedAt,
       endedAt: this.endedAt,
       final: this.game.final,
+      ev: this.publicEvents(),
     };
   }
 

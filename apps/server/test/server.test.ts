@@ -241,6 +241,30 @@ describe('対局（サーバー権威）', () => {
     const end = await c.wait((m) => m.t === 'state' && m.finished, 60000);
     clearInterval(loop);
     expect(end.final.length).toBe(4);
+    // 演出用イベント列: 盤面と完全に一致し、非公開情報（ツモ牌・他家手牌）を含まない
+    const kinds = new Set<string>();
+    let checked = 0;
+    for (const m of c.msgs.filter((x) => x.t === 'state' && x.ev)) {
+      for (const e of m.ev) {
+        if (e.t === 'draw') expect(Object.keys(e).sort()).toEqual(['i', 'rinshan', 'seat', 't']);
+        if (e.t === 'discard') {
+          const d = m.view.players[e.seat].discards[e.di];
+          expect({ tile: d.tile, tsumogiri: d.tsumogiri, riichi: d.riichi }).toEqual({ tile: e.tile, tsumogiri: e.tsumogiri, riichi: e.riichi });
+          checked++;
+        }
+        if (e.t === 'call') {
+          kinds.add(e.meld.type);
+          const vm = m.view.players[e.seat].melds[e.mi];
+          expect(vm.tiles.slice(0, e.meld.tiles.length)).toEqual(e.meld.tiles);
+          if (e.meld.type === 'pon' || e.meld.type === 'chi') expect(e.meld.tiles).toHaveLength(3);
+          if (e.meld.type === 'chi') expect((e.seat - e.meld.from + 4) % 4).toBe(1);
+          checked++;
+        }
+      }
+      m.view.players.forEach((p: { hand: unknown }, s: number) => { if (s !== m.seat) expect(p.hand).toBeNull(); });
+    }
+    expect(checked).toBeGreaterThan(20);
+    expect(kinds.size).toBeGreaterThan(0);
     const rewards = await c.wait((m) => m.t === 'rewards');
     expect(rewards.cc).toBe(30);
     const hist = await api('/api/matches', { token: u.token });

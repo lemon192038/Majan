@@ -3,6 +3,8 @@ import { countsOf, kindOf, waits, shanten } from '@mc/engine';
 import { api, call, catalog, me, onWs, settings, sfx, showToast, watchMatch, wsSend, wsStatus, refreshMe, saveSettings } from '../api';
 import { go } from '../nav';
 import { Chara, CharaArt, Modal, Seg, Tile, tileName, isRedTile } from '../components/ui';
+import { meldLayout } from '../game/meldLayout';
+import { CALL_WORD, PresentEvent, bounce, fxEnabled, flyTile, speedMul, wait } from '../game/presenter';
 
 const WIND = ['東', '南', '西', '北'];
 const ABORT: Record<string, string> = { kyuushu: '九種九牌', suufon: '四風連打', suucha: '四家立直', suukan: '四槓散了', sancha: '三家和' };
@@ -34,6 +36,96 @@ export function GameScreen(p: { matchId: string }) {
   const offset = useRef(0);
   const touchY = useRef<{ y: number; t: number } | null>(null);
   const sent = useRef(-1);
+  // ---- 演出（サーバー確定の公開イベントを順に再生。盤面の正は常に state） ----
+  const [pending, setPending] = useState<Set<string>>(new Set());
+  const [pops, setPops] = useState<{ id: number; seat: number; text: string; kind: string }[]>([]);
+  const evSeen = useRef<{ key: string; i: number } | null>(null);
+  const queue = useRef<PresentEvent[]>([]);
+  const running = useRef(false);
+  const feltRef = useRef<HTMLDivElement | null>(null);
+  const stRef = useRef<any>(null);
+  const unpend = (keys: string[]) => setPending((ps) => { if (!keys.some((k) => ps.has(k))) return ps; const n = new Set(ps); keys.forEach((k) => n.delete(k)); return n; });
+  const popup = (seat: number, text: string, kind: string, mul: number) => {
+    const id = Math.random();
+    setPops((x) => [...x, { id, seat, text, kind }]);
+    setTimeout(() => setPops((x) => x.filter((y) => y.id !== id)), Math.max(450, 1100 * mul));
+  };
+  const resetFx = () => { queue.current = []; setPending(new Set()); setPops([]); feltRef.current?.querySelectorAll('.fly-tile').forEach((e) => e.remove()); };
+  const geom = (seat: number) => {
+    const s = stRef.current; const n = s.players.length; const d = (seat - (s.seat ?? 0) + n) % n;
+    const where = d === 0 ? 'bottom' : n === 3 ? (d === 1 ? 'right' : 'left') : ['bottom', 'right', 'top', 'left'][d];
+    return { where, rot: ({ bottom: 0, right: -90, top: 180, left: 90 } as Record<string, number>)[where] };
+  };
+  const frame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  const play = async (e: PresentEvent, mul: number) => {
+    const felt = feltRef.current;
+    const fx = fxEnabled();
+    if (e.t === 'discard') {
+      const key = `d:${e.seat}:${e.di}`;
+      if (e.riichi && fx.riichi) { popup(e.seat, 'リーチ', 'riichi', mul); sfx('call'); }
+      await frame();
+      const dst = felt?.querySelector(`[data-k="${key}"]`) as HTMLElement | null;
+      if (!felt || !dst) { unpend([key]); return; }
+      const hand = [...felt.querySelectorAll(`.zone[data-seat="${e.seat}"] .z-hand .tile.stand`)];
+      // ツモ切りは右端（ツモ牌の位置）から、手出しは手牌の中から（位置は非公開情報を含まない演出用の乱数）
+      const src = hand.length ? (e.tsumogiri ? hand[hand.length - 1] : hand[Math.floor(Math.random() * Math.max(1, hand.length - 1))]) : null;
+      const remove = await flyTile(felt, src, dst, geom(e.seat).rot, mul, !e.tsumogiri || e.riichi);
+      sfx('discard');
+      unpend([key]);
+      await frame(); remove(); bounce(dst);
+      return;
+    }
+    if (e.t === 'call') {
+      const key = `m:${e.seat}:${e.mi}`;
+      if (fx.call) { popup(e.seat, CALL_WORD[e.meld.type] ?? 'カン', e.meld.type, mul); sfx('call'); }
+      await wait(260 * mul);
+      await frame();
+      const meldEl = document.querySelector(`[data-m="${key}"]`) as HTMLElement | null;
+      if (!meldEl || !felt) { unpend([key]); return; }
+      // 対象の捨て牌（取得元の河）から副露エリアへ移動
+      const called = e.meld.type === 'kakan' ? e.meld.tiles[3] : e.meld.called;
+      const dst = (called !== undefined ? meldEl.querySelector(`[data-k="t:${called}"]`) : null) as HTMLElement | null;
+      const src = e.meld.from !== undefined && e.meld.called !== undefined && e.meld.type !== 'kakan' ? felt.querySelector(`.zone[data-seat="${e.meld.from}"] .z-river [data-t="${e.meld.called}"]`) : null;
+      let remove = () => {};
+      if (dst && felt.contains(dst)) remove = await flyTile(felt, src, dst, geom(e.seat).rot, mul * 0.9, true);
+      unpend([key]);
+      await frame(); remove();
+      meldEl.classList.remove('m-in'); void meldEl.offsetWidth; meldEl.classList.add('m-in');
+    }
+  };
+  const runQueue = async () => {
+    if (running.current) return;
+    running.current = true;
+    try {
+      while (queue.current.length) {
+        const e = queue.current.shift()!;
+        try { await play(e, speedMul(queue.current.length)); } catch { /* 演出失敗は盤面に影響しない */ }
+      }
+    } finally { running.current = false; }
+  };
+  /** 新しい state のイベントを取り込み、演出対象を「保留（一時非表示）」にしてキューへ */
+  const ingest = (m: any) => {
+    const v = m.view;
+    const key = `${m.matchId}:${v.roundWind}:${v.roundNumber}:${v.honba}`;
+    const list: PresentEvent[] = m.ev ?? [];
+    const maxI = list.length ? list[list.length - 1].i : -1;
+    const seen = evSeen.current;
+    if (!seen) { evSeen.current = { key, i: maxI }; return; }
+    if (seen.key !== key) { resetFx(); evSeen.current = { key, i: -1 }; }
+    const fresh = list.filter((e) => e.i > evSeen.current!.i);
+    evSeen.current!.i = Math.max(evSeen.current!.i, maxI);
+    if (!fresh.length) return;
+    if (v.phase === 'ended' || m.finished || document.hidden) { if (v.phase === 'ended' || m.finished) resetFx(); return; }
+    const fx = fxEnabled();
+    const keys: string[] = [];
+    for (const e of fresh) {
+      if (e.t === 'discard' && e.seat !== m.seat && fx.discard) { keys.push(`d:${e.seat}:${e.di}`); queue.current.push(e); }
+      else if (e.t === 'discard' && e.riichi && fx.riichi) queue.current.push({ ...e, di: -1 });
+      else if (e.t === 'call' && fx.call) { keys.push(`m:${e.seat}:${e.mi}`); queue.current.push(e); }
+    }
+    if (keys.length) setPending((ps) => { const n = new Set(ps); keys.forEach((k) => n.add(k)); return n; });
+    void runQueue();
+  };
 
   useEffect(() => {
     watchMatch(p.matchId);
@@ -42,6 +134,8 @@ export function GameScreen(p: { matchId: string }) {
       if (m.matchId !== p.matchId) return;
       if (m.t === 'state') {
         offset.current = m.serverTime - Date.now();
+        stRef.current = m;
+        ingest(m);
         setSt((prev: any) => {
           if (prev && prev.decisionId !== m.decisionId) { setSel(null); setRiichiMode(false); setChoices(null); setConfirm(null); }
           if (prev?.view.phase !== 'ended' && m.view.phase === 'ended') setShowResult(true);
@@ -164,13 +258,13 @@ export function GameScreen(p: { matchId: string }) {
     const pl = v.players[s];
     const where = posName(s);
     return (
-      <div class="zone" style={{ transform: `rotate(${ROT[where]}deg)`, '--sx': SXY[where][0], '--sy': SXY[where][1] } as any}>
+      <div class="zone" data-seat={s} style={{ transform: `rotate(${ROT[where]}deg)`, '--sx': SXY[where][0], '--sy': SXY[where][1] } as any}>
         <div class={`z-label ${v.turn === s && v.phase !== 'ended' ? 'turn' : ''}`}><span class={`z-wind ${s === v.dealer ? 'dealer' : ''}`}>{WIND[pl.seatWind - 27]}</span><b>{v.points[s]}</b></div>
         {pl.riichi && <span class="riichi-stick z-stick" aria-label="リーチ" />}
-        <div class="z-river"><River discards={pl.discards} players={players} /></div>
+        <div class="z-river"><River discards={pl.discards} players={players} seat={s} pending={pending} /></div>
         {pos(s) !== 0 && <div class="z-hand">
-          {Array.from({ length: pl.handCount }, () => <span class="tile stand" />)}
-          {pl.melds.length > 0 && <span class="z-melds">{pl.melds.map((m: any) => <MeldView m={m} players={players} />)}</span>}
+          {Array.from({ length: pl.handCount }, (_, i) => <span class={`tile stand ${i === pl.handCount - 1 && v.turn === s && v.phase === 'turn' && pl.handCount % 3 === 2 ? 'drawn' : ''}`} />)}
+          {pl.melds.length > 0 && <span class="z-melds">{pl.melds.map((m: any, mi: number) => <MeldView m={m} players={players} seat={s} n={n} mkey={`m:${s}:${mi}`} pending={pending.has(`m:${s}:${mi}`)} />)}</span>}
         </div>}
       </div>
     );
@@ -194,14 +288,15 @@ export function GameScreen(p: { matchId: string }) {
   const res = v.result;
   const final = st.finished ? st.final : null;
   return (
-    <div class="game" style={{ '--table': catalog.value.cosmetics.find((c: any) => c.id === me.value?.profile.table_id)?.color, '--tile-face': catalog.value.cosmetics.find((c: any) => c.id === me.value?.profile.tile_skin_id)?.color } as any}>
+    <div class={`game ${fxEnabled().anim ? '' : 'fx-off'} fx-${settings.value.fxSpeed}`} style={{ '--table': catalog.value.cosmetics.find((c: any) => c.id === me.value?.profile.table_id)?.color, '--tile-face': catalog.value.cosmetics.find((c: any) => c.id === me.value?.profile.tile_skin_id)?.color } as any}>
       <div class="g-table" ref={measure}>
-        <div class="felt-wrap" style={{ width: S, height: S, '--tile-w': `${tw}px` } as any}>
+        <div class="felt-wrap" ref={feltRef} style={{ width: S, height: S, '--tile-w': `${tw}px`, '--tw0': `${tw}px` } as any}>
           <div class="felt" />
           <div class="c-box"><div class="c-round">{String(st.roundLabel).split(' ')[0]}</div><div class="c-left">余 {v.wallRemaining}</div></div>
           {st.players.map((_: any, s: number) => zone(s))}
         </div>
         {st.players.map((_: any, s: number) => portrait(s))}
+        {pops.map((x) => <div class={`call-pop ${posName(x.seat)} k-${x.kind}`} key={x.id} role="status">{x.text}</div>)}
         <div class="hud-l">
           <div class="row" style={{ gap: 2 }}>{Array.from({ length: 5 }, (_, i) => (i < v.doraIndicators.length ? <Tile kind={v.doraIndicators[i]} /> : <Tile back />))}</div>
           <div class="hud-cnt"><span><i class="stk" />×{v.honba}</span><span><i class="stk k" />×{v.kyotaku}</span></div>
@@ -234,7 +329,7 @@ export function GameScreen(p: { matchId: string }) {
               <Tile id={t} sel={sel === t} hint={tenpaiDiscards.has(kindOf(t)) && canDiscard(t)} dim={legal.some((a) => a.type === 'discard') && !canDiscard(t)} aka={st.rules.aka} players={players} />
             </button>
           )) : <span class="muted">観戦中</span>}
-          {me_.melds.length > 0 && <span class="self-melds">{me_.melds.map((m: any) => <MeldView m={m} players={players} />)}</span>}
+          {me_.melds.length > 0 && <span class="self-melds">{me_.melds.map((m: any, mi: number) => <MeldView m={m} players={players} seat={self} n={n} mkey={`m:${self}:${mi}`} pending={pending.has(`m:${self}:${mi}`)} />)}</span>}
         </div>
       </div>
       {res && showResult && !final && <RoundResult st={st} onClose={() => setShowResult(false)} />}
@@ -256,6 +351,11 @@ export function GameScreen(p: { matchId: string }) {
         <div class="row" style={{ marginBottom: 8 }}>補助表示 <Seg value={settings.value.assist} options={[['always', '常に'], ['needed', '必要時'], ['riichi', 'リーチ時'], ['off', 'OFF']]} onChange={(x) => saveSettings({ assist: x })} /></div>
         <div class="row" style={{ marginBottom: 8 }}>リーチ確認 <Seg value={settings.value.confirmRiichi ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ confirmRiichi: x === 1 })} /></div>
         <div class="row" style={{ marginBottom: 8 }}>スタンプ表示 <Seg value={settings.value.showStamps ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ showStamps: x === 1 })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>CPU打牌演出 <Seg value={settings.value.fxCpuDiscard ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ fxCpuDiscard: x === 1 })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>CPU鳴き演出 <Seg value={settings.value.fxCpuCall ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ fxCpuCall: x === 1 })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>リーチ演出 <Seg value={settings.value.fxRiichi ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ fxRiichi: x === 1 })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>アニメーション <Seg value={settings.value.fxAnim ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ fxAnim: x === 1 })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>演出速度 <Seg value={settings.value.fxSpeed} options={[['normal', '標準'], ['fast', '高速'], ['fastest', '最速']]} onChange={(x) => saveSettings({ fxSpeed: x })} /></div>
         <div class="row">効果音 <input type="range" min={0} max={1} step={0.05} value={settings.value.volume} onInput={(e) => saveSettings({ volume: Number((e.target as HTMLInputElement).value) })} /></div>
       </Modal>}
       {palette && <Modal title="チャット・スタンプ" onClose={() => setPalette(false)}>
@@ -270,19 +370,29 @@ export function GameScreen(p: { matchId: string }) {
 function confirmLeave() { return window.confirm('対局を離れますか？ 離席中は時間切れ時に自動でツモ切り・パスが行われます。対局画面にはいつでも復帰できます。'); }
 const modeName = (m: string) => ({ cpu: 'CPU戦', friend: '友人戦', ranked: '段位戦', event: 'イベント戦' } as Record<string, string>)[m] ?? m;
 
-export function River(p: { discards: any[]; size?: 'sm' | 'xs'; players: number }) {
+export function River(p: { discards: any[]; size?: 'sm' | 'xs'; players: number; seat?: number; pending?: Set<string> }) {
   return (
     <div class="river">
-      {p.discards.map((d) => <Tile id={d.tile} size={p.size} side={d.riichi} dim={d.calledBy !== undefined} tsumogiri={d.tsumogiri} players={p.players} />)}
+      {p.discards.map((d, i) => {
+        const k = p.seat !== undefined ? `d:${p.seat}:${i}` : undefined;
+        return <span class="rv" data-t={d.tile}><Tile id={d.tile} size={p.size} side={d.riichi} dim={d.calledBy !== undefined} tsumogiri={d.tsumogiri} players={p.players} dk={k} cls={k && p.pending?.has(k) ? 'pending' : ''} /></span>;
+      })}
     </div>
   );
 }
 
-export function MeldView(p: { m: any; size?: 'sm' | 'xs'; players: number }) {
+/** 副露表示。鳴いた牌は横向きで取得元を表す（上家=左・対面=中・下家=右）。加槓は重ね、暗槓は両端を伏せる */
+export function MeldView(p: { m: any; size?: 'sm' | 'xs'; players: number; seat?: number; n?: number; mkey?: string; pending?: boolean }) {
   const { m } = p;
+  const slots = p.seat !== undefined && p.n ? meldLayout(m, p.seat, p.n)
+    : m.tiles.map((t: number, i: number) => ({ tile: t, side: t === m.called, back: m.type === 'ankan' && (i === 0 || i === 3) }));
+  // 加槓の演出中は追加牌のみ保留、その他は副露全体を保留
+  const hideAll = p.pending && m.type !== 'kakan';
   return (
-    <span class="meld" aria-label={{ chi: 'チー', pon: 'ポン', minkan: '明槓', ankan: '暗槓', kakan: '加槓' }[m.type as string]}>
-      {m.tiles.map((t: number, i: number) => (m.type === 'ankan' && (i === 0 || i === 3) ? <Tile back size={p.size} /> : <Tile id={t} size={p.size} side={t === m.called} players={p.players} />))}
+    <span class={`meld ${hideAll ? 'pending' : ''}`} data-m={p.mkey} data-type={m.type} aria-label={{ chi: 'チー', pon: 'ポン', minkan: '明槓', ankan: '暗槓', kakan: '加槓' }[m.type as string]}>
+      {slots.map((x: any) => x.back ? <Tile back size={p.size} dk={`t:${x.tile}`} />
+        : x.stacked !== undefined ? <span class="kstack"><Tile id={x.tile} size={p.size} side players={p.players} dk={`t:${x.tile}`} /><Tile id={x.stacked} size={p.size} side players={p.players} dk={`t:${x.stacked}`} cls={`kk-add ${p.pending ? "pending" : ""}`} /></span>
+          : <Tile id={x.tile} size={p.size} side={x.side} players={p.players} dk={`t:${x.tile}`} />)}
     </span>
   );
 }
@@ -340,7 +450,7 @@ function RoundResult(p: { st: any; onClose: () => void }) {
         <div class="wr-main">
           <div class="wr-hand">
             {w.hand.filter((t: number) => t !== w.winTile).sort((a: number, b: number) => a - b).map((t: number) => <Tile id={t} players={players} />)}
-            {w.melds.map((m: any) => <MeldView m={m} players={players} />)}
+            {w.melds.map((m: any) => <MeldView m={m} players={players} seat={w.seat} n={st.players.length} />)}
             <span class="wr-gap" /><Tile id={w.winTile} hint players={players} />
             <span class={`wr-kind ${w.from === null ? 'tsumo' : 'ron'}`}>{[...(w.from === null ? 'ツモ' : 'ロン')].map((ch) => <span>{ch}</span>)}</span>
           </div>

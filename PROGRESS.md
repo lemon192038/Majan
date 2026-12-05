@@ -1,5 +1,9 @@
 # PROGRESS
 
+## 打牌・鳴き・リーチ演出（D-053）: 実装・テスト済み
+- テスト: apps/server/test/events.test.ts（全副露種・ツモ切り/手出し・リーチ・牌譜一致・非公開情報なし）、apps/web/test/meldLayout.test.ts、server.test の CPU 戦で ev と盤面一致。Playwright: smoke/fx.cjs（標準/最速/OFF/iPad）、smoke/kan.cjs（WS差し替えで大明槓・暗槓・加槓表示）。
+- 未検証: iPad 実機 Safari。
+
 ## ガチャ演出システム（D-051）: 実装・テスト済み
 - 単発/10連/スキップ/通信切断復元/各レアリティ(N〜LR)/10連内の高レア専用ムービー挿入/iPad縦レイアウトを Playwright で確認（scratchpad smoke/g.cjs, g3.cjs, g4.cjs）。サーバー: 同キー再送の結果返却・二重課金なしをテスト追加。
 - 未検証: iPad 実機 Safari での描画負荷・音声合成の声質、本番での演出確認。

@@ -394,7 +394,7 @@ export class Round {
         const meld: Meld = { type: 'ankan', tiles };
         p.melds.push(meld);
         this.registerKan(seat);
-        this.events.push({ t: 'call', seat, meld });
+        this.events.push({ t: 'call', seat, meld: { ...meld, tiles: meld.tiles.slice() } });
         this.revealDora(this.pendingDora); this.pendingDora = 0;
         this.revealDora(1);
         return this.drawFor(seat, true);
@@ -405,7 +405,7 @@ export class Round {
         m.type = 'kakan';
         m.tiles = [...m.tiles, a.tile];
         this.registerKan(seat);
-        this.events.push({ t: 'call', seat, meld: { ...m } });
+        this.events.push({ t: 'call', seat, meld: { ...m, tiles: m.tiles.slice() } });
         this.revealDora(this.pendingDora); this.pendingDora = 0;
         this.pendingDora = 1;
         // 槍槓チェック
@@ -537,7 +537,7 @@ export class Round {
       meld = { type: 'minkan', tiles: [...used, tile], called: tile, from };
       p.melds.push(meld);
       this.registerKan(seat);
-      this.events.push({ t: 'call', seat, meld });
+      this.events.push({ t: 'call', seat, meld: { ...meld, tiles: meld.tiles.slice() } });
       this.pendingDora += 1;
       return this.drawFor(seat, true);
     }
@@ -546,7 +546,7 @@ export class Round {
     meld = { type: a.type as 'chi' | 'pon', tiles: [...used, tile], called: tile, from };
     p.melds.push(meld);
     p.kuikaeForbidden = this.kuikaeKinds(a.type as 'chi' | 'pon', used, tile);
-    this.events.push({ t: 'call', seat, meld });
+    this.events.push({ t: 'call', seat, meld: { ...meld, tiles: meld.tiles.slice() } });
     this.turn = seat;
     this.phase = 'turn';
     this.drawn = null;

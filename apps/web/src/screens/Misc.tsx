@@ -15,6 +15,14 @@ export function Settings() {
         {row('スタンプを表示', toggle('showStamps'))}
         {row('募集演出の品質', <Seg value={s.gachaQuality} options={[['auto', '自動'], ['low', '低'], ['mid', '中'], ['high', '高']]} onChange={(v) => saveSettings({ gachaQuality: v })} />)}
       </div>
+      <div class="panel"><h2>対局演出</h2>
+        {row('CPU打牌演出', <Seg value={s.fxCpuDiscard ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ fxCpuDiscard: v === 1 })} />)}
+        {row('CPU鳴き演出', <Seg value={s.fxCpuCall ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ fxCpuCall: v === 1 })} />)}
+        {row('リーチ演出', <Seg value={s.fxRiichi ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ fxRiichi: v === 1 })} />)}
+        {row('アニメーション', <Seg value={s.fxAnim ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ fxAnim: v === 1 })} />)}
+        {row('演出速度', <Seg value={s.fxSpeed} options={[['normal', '標準'], ['fast', '高速'], ['fastest', '最速']]} onChange={(v) => saveSettings({ fxSpeed: v })} />)}
+        <p class="muted">演出は表示のみで、対局の進行・結果には影響しません。</p>
+      </div>
       <div class="panel"><h2>操作</h2>
         {row('打牌操作', <Seg value={s.tapToDiscard} options={[['double', 'タップ2回（誤操作防止）'], ['single', 'タップ1回']]} onChange={(v) => saveSettings({ tapToDiscard: v })} />)}
         {row('リーチ確認', toggle('confirmRiichi'))}
