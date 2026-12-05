@@ -1,5 +1,9 @@
 # PROGRESS
 
+## 立ち絵差し替え（v2 シート）: 実装・確認済み
+- 新しい立ち絵シート5枚（`docs/assets/chars_v2_1..5.jpg`）から全40キャラの立ち絵（背景透過）と顔アイコンを `scripts/crop_characters.py` で再生成（`apps/web/public/chars/`）。
+- 確認: iPad 表示でホーム・図鑑に新立ち絵が表示、画像欠損なし。アステリアは左上のレアリティバッジ除去でオーラの一部が欠ける（軽微）。
+
 ## SUPER ADMIN 管理者システム（D-055）: 実装・テスト済み
 - サーバー: `apps/server/src/admin.ts`（権限・全管理API・監査・二重確認）、`config/runtime.ts`（即時反映の設定/ガチャ/演出・検証・自動バックアップ）、マイグレーション6（role付与・game_config・game_events・admin_backups）。
 - UI: `apps/web/src/admin/AdminConsole.tsx`（#/admin、左メニュー・ダーク・PC/iPad/スマホ）。サイドメニューに staff のみ「管理コンソール」。
