@@ -166,6 +166,82 @@ describe('経済', () => {
   });
 });
 
+describe('アクション演出（D-054）', () => {
+  it('カタログ: 5カテゴリ×20種・標準5種・確率合計100%', async () => {
+    const cat = await api('/api/catalog');
+    const items = cat.data.actionFx.items as { id: string; category: string; rarity: string; acquisition: string; recipe: { dur: number; parts: unknown[] } }[];
+    expect(items.filter((x) => x.acquisition === 'gacha')).toHaveLength(100);
+    for (const c of ['pon', 'chi', 'kan', 'tsumo', 'ron']) {
+      expect(items.filter((x) => x.category === c && x.acquisition === 'gacha')).toHaveLength(20);
+      expect(items.find((x) => x.id === `fx_${c}_std`)?.acquisition).toBe('default');
+    }
+    const b = cat.data.banners.find((x: { id: string }) => x.id === 'actionfx');
+    const sum = b.items.reduce((a: number, x: { rate: number }) => a + x.rate, 0);
+    expect(sum).toBeCloseTo(100, 6);
+    expect(b.items).toHaveLength(100);
+  });
+  it('ガチャ→重複FP→交換→装備検証→対局スナップショット', async () => {
+    const u = await user('fxuser');
+    const db = app.db;
+    const id = u.account.id;
+    await grantCC(db, id, 1_000_000, 'test', null, null);
+    let st = await api('/api/actionfx', { token: u.token });
+    expect(st.data.loadout).toEqual({ pon: 'fx_pon_std', chi: 'fx_chi_std', kan: 'fx_kan_std', tsumo: 'fx_tsumo_std', ron: 'fx_ron_std' });
+    // 常に先頭アイテムを引く乱数 → 2回目以降は重複になり FP が加算される
+    const first = (n: number) => 0 * n;
+    const a = await gachaPull(db, id, 'actionfx', 1, { rand: first });
+    expect(a.results[0].isNew).toBe(true);
+    const b2 = await gachaPull(db, id, 'actionfx', 1, { rand: first });
+    expect(b2.results[0].isNew).toBe(false);
+    expect(b2.results[0].points).toBeGreaterThan(0);
+    expect(await balance(db, id, 'FP')).toBe(b2.results[0].points);
+    expect(await balance(db, id, 'EP')).toBe(0);
+    expect(await verifyLedger(db, id)).toBe(true);
+    // 10連（API）と履歴
+    const ten = await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'actionfx', count: 10 } });
+    expect(ten.status).toBe(200);
+    expect(ten.data.results).toHaveLength(10);
+    expect(['SR', 'SSR', 'UR', 'LR']).toContain(ten.data.results[9].rarity);
+    const hist = await api('/api/actionfx/history', { token: u.token });
+    expect(hist.data.length).toBe(3);
+    // 交換所: FP不足は拒否
+    const lr = 'fx_ron_worldend';
+    expect((await api('/api/actionfx/exchange', { token: u.token, body: { itemId: lr } })).status).toBe(400);
+    // 装備: 未所持・他カテゴリは拒否
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'ron', itemId: lr } })).status).toBe(400);
+    const owned = a.results[0].itemId;
+    const ownedCat = owned.split('_')[1];
+    const wrong = ownedCat === 'pon' ? 'chi' : 'pon';
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: wrong, itemId: owned } })).status).toBe(400);
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'xxx', itemId: owned } })).status).toBe(400);
+    const eq = await api('/api/actionfx/equip', { token: u.token, body: { category: ownedCat, itemId: owned } });
+    expect(eq.status).toBe(200);
+    expect(eq.data.loadout[ownedCat]).toBe(owned);
+    // FP を貯めて交換
+    await db.prepare("INSERT INTO currency_ledger (account_id, currency, amount, balance_after, transaction_type, created_at) VALUES (?, 'FP', 5000, ?, 'test', ?)").run(id, (await balance(db, id, 'FP')) + 5000, Date.now());
+    const ex = await api('/api/actionfx/exchange', { token: u.token, body: { itemId: lr } });
+    expect(ex.status).toBe(200);
+    expect((await api('/api/actionfx/exchange', { token: u.token, body: { itemId: lr } })).status).toBe(409);
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'ron', itemId: lr } })).status).toBe(200);
+    expect(await verifyLedger(db, id)).toBe(true);
+    // 対局開始時のスナップショット: 自分の装備が配信され、途中変更は反映されない
+    const c = await connect(u.token);
+    const r = await api('/api/matches/cpu', { token: u.token, body: { players: 4, length: 'tonpuu', cpus: [{ level: 1 }, { level: 1 }, { level: 1 }] } });
+    c.ws.send(JSON.stringify({ t: 'watch', matchId: r.data.matchId }));
+    const s1 = await c.wait((m) => m.t === 'state');
+    expect(s1.players[s1.seat].fx.ron).toBe(lr);
+    for (const [i, p] of (s1.players as { fx: Record<string, string> }[]).entries()) if (i !== s1.seat) expect(Object.keys(p.fx).sort()).toEqual(['chi', 'kan', 'pon', 'ron', 'tsumo']);
+    await api('/api/actionfx/equip', { token: u.token, body: { category: 'ron', itemId: 'fx_ron_std' } });
+    st = await api('/api/actionfx', { token: u.token });
+    expect(st.data.loadout.ron).toBe('fx_ron_std');
+    const n = c.msgs.length;
+    c.ws.send(JSON.stringify({ t: 'watch', matchId: r.data.matchId }));
+    const s2 = await c.wait((m) => m.t === 'state' && c.msgs.indexOf(m) >= n);
+    expect(s2.players[s2.seat].fx.ron).toBe(lr);
+    c.ws.close();
+  }, 30000);
+});
+
 describe('交流', () => {
   it('フレンド申請→承認・DM権限・ブロック', async () => {
     const a = await user('carol'), b = await user('dave');

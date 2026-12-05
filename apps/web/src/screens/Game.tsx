@@ -4,6 +4,8 @@ import { api, call, catalog, me, onWs, settings, sfx, showToast, watchMatch, wsS
 import { go } from '../nav';
 import { Chara, CharaArt, Modal, Seg, Tile, tileName, isRedTile } from '../components/ui';
 import { meldLayout } from '../game/meldLayout';
+import { ActionFxPlayer, playMs } from '../actionfx/ActionFxPlayer';
+import { FxDef, meldCategory, resolveFx } from '../actionfx/data';
 import { CALL_WORD, PresentEvent, bounce, fxEnabled, flyTile, speedMul, wait } from '../game/presenter';
 
 const WIND = ['東', '南', '西', '北'];
@@ -45,12 +47,26 @@ export function GameScreen(p: { matchId: string }) {
   const feltRef = useRef<HTMLDivElement | null>(null);
   const stRef = useRef<any>(null);
   const unpend = (keys: string[]) => setPending((ps) => { if (!keys.some((k) => ps.has(k))) return ps; const n = new Set(ps); keys.forEach((k) => n.delete(k)); return n; });
+  // アクション演出（ポン・チー・カン）: 1つずつ再生（キューで重複防止）。装備は対局開始時のスナップショット
+  const [afx, setAfx] = useState<{ id: number; seat: number; where: string; fx: FxDef; mul: number } | null>(null);
+  const afxDone = useRef<(() => void) | null>(null);
+  const playAction = (seat: number, meldType: string, mul: number) => new Promise<void>((res) => {
+    const s = stRef.current;
+    const fx = resolveFx(s?.players?.[seat]?.fx?.[meldCategory(meldType)], meldCategory(meldType));
+    const id = Math.random();
+    const end = () => { if (afxDone.current === end) afxDone.current = null; setAfx((a) => (a?.id === id ? null : a)); res(); };
+    afxDone.current?.();
+    afxDone.current = end;
+    setAfx({ id, seat, where: geom(seat).where, fx, mul });
+    // 安全装置: 再生が止まっても必ず先へ進む
+    setTimeout(end, playMs(fx, mul, AFX_CALL_MAX) + 400);
+  });
   const popup = (seat: number, text: string, kind: string, mul: number) => {
     const id = Math.random();
     setPops((x) => [...x, { id, seat, text, kind }]);
     setTimeout(() => setPops((x) => x.filter((y) => y.id !== id)), Math.max(450, 1100 * mul));
   };
-  const resetFx = () => { queue.current = []; setPending(new Set()); setPops([]); feltRef.current?.querySelectorAll('.fly-tile').forEach((e) => e.remove()); };
+  const resetFx = () => { afxDone.current?.(); queue.current = []; setPending(new Set()); setPops([]); feltRef.current?.querySelectorAll('.fly-tile').forEach((e) => e.remove()); };
   const geom = (seat: number) => {
     const s = stRef.current; const n = s.players.length; const d = (seat - (s.seat ?? 0) + n) % n;
     const where = d === 0 ? 'bottom' : n === 3 ? (d === 1 ? 'right' : 'left') : ['bottom', 'right', 'top', 'left'][d];
@@ -77,7 +93,8 @@ export function GameScreen(p: { matchId: string }) {
     }
     if (e.t === 'call') {
       const key = `m:${e.seat}:${e.mi}`;
-      if (fx.call) { popup(e.seat, CALL_WORD[e.meld.type] ?? 'カン', e.meld.type, mul); sfx('call'); }
+      if (fx.call && settings.value.afxOn) await playAction(e.seat, e.meld.type, mul);
+      else if (fx.call) { popup(e.seat, CALL_WORD[e.meld.type] ?? 'カン', e.meld.type, mul); sfx('call'); }
       await wait(260 * mul);
       await frame();
       const meldEl = document.querySelector(`[data-m="${key}"]`) as HTMLElement | null;
@@ -296,6 +313,7 @@ export function GameScreen(p: { matchId: string }) {
           {st.players.map((_: any, s: number) => zone(s))}
         </div>
         {st.players.map((_: any, s: number) => portrait(s))}
+        {afx && <ActionFxPlayer key={afx.id} fx={afx.fx} mode="seat" pos={afx.where} mul={afx.mul} maxMs={AFX_CALL_MAX} name={stRef.current?.players?.[afx.seat]?.name} onDone={() => afxDone.current?.()} />}
         {pops.map((x) => <div class={`call-pop ${posName(x.seat)} k-${x.kind}`} key={x.id} role="status">{x.text}</div>)}
         <div class="hud-l">
           <div class="row" style={{ gap: 2 }}>{Array.from({ length: 5 }, (_, i) => (i < v.doraIndicators.length ? <Tile kind={v.doraIndicators[i]} /> : <Tile back />))}</div>
@@ -356,6 +374,8 @@ export function GameScreen(p: { matchId: string }) {
         <div class="row" style={{ marginBottom: 8 }}>リーチ演出 <Seg value={settings.value.fxRiichi ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ fxRiichi: x === 1 })} /></div>
         <div class="row" style={{ marginBottom: 8 }}>アニメーション <Seg value={settings.value.fxAnim ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ fxAnim: x === 1 })} /></div>
         <div class="row" style={{ marginBottom: 8 }}>演出速度 <Seg value={settings.value.fxSpeed} options={[['normal', '標準'], ['fast', '高速'], ['fastest', '最速']]} onChange={(x) => saveSettings({ fxSpeed: x })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>アクション演出 <Seg value={settings.value.afxOn ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ afxOn: x === 1 })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>軽量モード <Seg value={settings.value.afxLight ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ afxLight: x === 1 })} /></div>
         <div class="row">効果音 <input type="range" min={0} max={1} step={0.05} value={settings.value.volume} onInput={(e) => saveSettings({ volume: Number((e.target as HTMLInputElement).value) })} /></div>
       </Modal>}
       {palette && <Modal title="チャット・スタンプ" onClose={() => setPalette(false)}>
@@ -397,10 +417,29 @@ export function MeldView(p: { m: any; size?: 'sm' | 'xs'; players: number; seat?
   );
 }
 
+/** 鳴き演出の最大再生時間（対局テンポ維持） */
+const AFX_CALL_MAX = 1500;
+
 const LIMIT_RANK: Record<string, number> = { '満貫': 1, '跳満': 2, '倍満': 3, '三倍満': 4, '数え役満': 5, '役満': 5 };
 
 /** 和了時のカットイン演出（ロン／ツモ） */
 function WinCutin(p: { st: any; w: any; onDone: () => void }) {
+  const { st, w } = p;
+  const info = st.players[w.seat];
+  const ron = w.from !== null;
+  if (settings.value.afxOn) {
+    const cat = ron ? 'ron' : 'tsumo';
+    const fx = resolveFx(info.fx?.[cat], cat);
+    return (
+      <div class="afx-win" onClick={p.onDone}>
+        <ActionFxPlayer fx={fx} mode="full" mul={speedMul(0)} maxMs={3200} charId={info.characterId} name={info.name} onDone={p.onDone} />
+      </div>
+    );
+  }
+  return <PlainCutin {...p} />;
+}
+
+function PlainCutin(p: { st: any; w: any; onDone: () => void }) {
   const { st, w } = p;
   const info = st.players[w.seat];
   const ron = w.from !== null;

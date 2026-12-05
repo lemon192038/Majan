@@ -6,7 +6,9 @@ export type Quality = 'low' | 'mid' | 'high';
 
 export interface PullItem { itemId: string; rarity: Rarity; isNew: boolean; points: number; slot: 'normal' | 'guaranteed' | 'pity' }
 export interface RevealItem extends PullItem {
-  kind: 'character' | 'costume';
+  kind: 'character' | 'costume' | 'actionfx';
+  /** アクション演出のID（kind=actionfx） */
+  fxId?: string;
   charId: string;
   name: string;
   /** 衣装名など */
@@ -15,4 +17,4 @@ export interface RevealItem extends PullItem {
   attribute: string;
 }
 export interface PullRequest { bannerId: string; count: 1 | 10; free: boolean; key: string }
-export interface PullResponse { results: PullItem[]; bannerId: string; recovered?: boolean; cc?: number; ep?: number }
+export interface PullResponse { results: PullItem[]; bannerId: string; recovered?: boolean; cc?: number; ep?: number; fp?: number }

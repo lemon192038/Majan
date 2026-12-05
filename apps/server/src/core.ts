@@ -3,6 +3,7 @@ import { DB, tx } from './db/index.js';
 import * as acc from './accounts.js';
 import * as eco from './economy.js';
 import * as social from './social.js';
+import { ACTION_FX, FX_DUP_POINTS, FX_EXCHANGE_COST } from './config/actionfx.js';
 import { BANNERS, CHARACTERS, COSMETICS, COSTUMES, PHRASES, STAMPS, CHARACTER_PRICE, COSTUME_PRICE, EXCHANGE_COST, validateCatalog } from './config/catalog.js';
 import { CURRENT_SEASON, MISSIONS, TIERS } from './config/progression.js';
 import { LEARN_REWARD_CC, LESSONS, LESSON_IDS, PARTS, publicLessons, validateLessons } from './config/learn.js';
@@ -77,8 +78,8 @@ export function createCore(opts: CoreOptions) {
   });
   route('PATCH', '/api/me/profile', true, async (c) => await acc.updateProfile(db, need(c).id, c.body));
   route('GET', '/api/inventory', true, async (c) => {
-    const [items, { cc, ep }] = await Promise.all([eco.inventory(db, need(c).id), eco.balances(db, need(c).id)]);
-    return { items, cc, ep };
+    const [items, { cc, ep, fp }] = await Promise.all([eco.inventory(db, need(c).id), eco.balances(db, need(c).id)]);
+    return { items, cc, ep, fp };
   });
   route('GET', '/api/wallet/history', true, async (c) => await eco.history(db, need(c).id));
 
@@ -90,6 +91,7 @@ export function createCore(opts: CoreOptions) {
     tiers: TIERS.map((t) => ({ name: t.name, promoteAt: Number.isFinite(t.promoteAt) ? t.promoteAt : null })), season: CURRENT_SEASON,
     cpu: { levels: LEVEL_NAMES, personalities: Object.values(PERSONALITIES).map((p) => ({ id: p.id, name: p.name, description: p.description })) },
     lessons: LESSON_IDS,
+    actionFx: { items: ACTION_FX, dupPoints: FX_DUP_POINTS, exchange: FX_EXCHANGE_COST },
   }));
 
   // ---- 経済 ----
@@ -99,6 +101,10 @@ export function createCore(opts: CoreOptions) {
   });
   route('GET', '/api/gacha/state', true, async (c) => await eco.gachaState(db, need(c).id));
   route('POST', '/api/shop/buy', true, async (c) => await eco.shopBuy(db, need(c).id, str(c.body.itemType), str(c.body.itemId), typeof c.body.idempotencyKey === 'string' ? c.body.idempotencyKey : undefined));
+  route('GET', '/api/actionfx', true, async (c) => await eco.fxState(db, need(c).id));
+  route('GET', '/api/actionfx/history', true, async (c) => await eco.fxGachaHistory(db, need(c).id));
+  route('POST', '/api/actionfx/equip', true, async (c) => ({ loadout: await eco.equipFx(db, need(c).id, str(c.body.category), str(c.body.itemId)) }));
+  route('POST', '/api/actionfx/exchange', true, async (c) => await eco.exchangeFx(db, need(c).id, str(c.body.itemId)));
   route('POST', '/api/exchange', true, async (c) => await eco.exchangeCharacter(db, need(c).id, str(c.body.characterId)));
   route('POST', '/api/login-bonus/claim', true, async (c) => await eco.claimLoginBonus(db, need(c).id));
   route('GET', '/api/missions', true, async (c) => await eco.missionList(db, need(c).id));

@@ -7,6 +7,8 @@ import { GachaResultManager, NetworkLost } from './GachaResultManager';
 import { Plan, Step, buildPlan, stepMs } from './GachaSequence';
 import { GachaSkipController } from './GachaSkipController';
 import { RARITY_FX, rarityVars } from './RarityEffectManager';
+import { ActionFxPlayer } from '../actionfx/ActionFxPlayer';
+import { fxGet } from '../actionfx/data';
 import { Particles } from './particles';
 import { PullRequest, PullResponse, Quality, RANK, Rarity, RevealItem } from './types';
 
@@ -44,6 +46,24 @@ function MagicCircle() {
       <g class="ring r3"><polygon points={`${hex[0]} ${hex[2]} ${hex[4]}`} /><polygon points={`${hex[1]} ${hex[3]} ${hex[5]}`} /><circle r="62" class="dash" /></g>
       <g class="ring r4"><text class="small"><textPath href="#g-rp2">◆ CHRONICLE ◆ SUMMON ◆ CHRONICLE ◆ SUMMON </textPath></text><circle r="30" /><circle r="12" /></g>
     </svg>
+  );
+}
+
+/** アクション演出の獲得演出: 獲得した演出そのものを共通プレイヤーで再生 */
+function FxReveal(p: { it: RevealItem }) {
+  const fx = fxGet(p.it.fxId);
+  const r = p.it.rarity;
+  return (
+    <div class={`mv mv-r-${r} afx-reveal`} style={rarityVars(r) as any}>
+      <div class="afx-reveal-stage">{fx && <ActionFxPlayer fx={fx} mode="preview" loop />}</div>
+      <div class="mv-plate">
+        <div class="mv-stars">{'★'.repeat(STARS[r])}</div>
+        <div class="mv-rar">{r}</div>
+        <div class="mv-name">{p.it.name}</div>
+        <div class="mv-sub">{p.it.sub}</div>
+        {p.it.isNew ? <div class="mv-new">NEW</div> : <div class="mv-dup">所持済み → 演出P +{p.it.points}</div>}
+      </div>
+    </div>
   );
 }
 
@@ -120,7 +140,7 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
     try {
       const r = await GachaResultManager.execute(p.req);
       const its = GachaResultManager.toReveal(r.results, p.cat);
-      const a = await GachaAssetManager.preload(its.map((x) => x.charId), 3500);
+      const a = await GachaAssetManager.preload(its.filter((x) => x.charId).map((x) => x.charId), 3500);
       const pl = buildPlan(its, p.req.key);
       itemsRef.current = its; planRef.current = pl;
       setArt(a); setItems(its); setRecovered(!!r.recovered); setPlan(pl);
@@ -186,9 +206,10 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
       }
       case 'movie': {
         const it = its[s.i]; const r = it.rarity;
+        skipCtl.guard(600);
+        if (it.kind === 'actionfx') { P?.clear(); if (P) P.starsOn = false; audio.impact(r); break; }
         const ch = p.cat.characters.find((c: any) => c.id === it.charId) ?? { name: it.name, world: it.world };
         const def = CharacterMovieManager.get(it.charId, ch);
-        skipCtl.guard(600);
         if (P) { P.clear(); P.starsOn = false; P.ambient(def.fx, def.color); P.burst(RARITY_FX[r].color, RARITY_FX[r].particles, RARITY_FX[r].rainbow); }
         audio.impact(r); audio.chime(r); audio.motif(def.motif ?? []);
         later(700, () => audio.voice(def.line, def.voice[0], def.voice[1]));
@@ -244,13 +265,15 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
             <div class={`g-card r-${it.rarity} ${i < flipped ? 'open' : ''} ${i === flipped - 1 ? 'now' : ''}`} style={rarityVars(it.rarity) as any}>
               <div class="back"><span>✦</span></div>
               <div class="front">
-                {art.get(it.charId) ? <img src={GachaAssetManager.url(it.charId)} alt="" draggable={false} /> : <div class="fb">{it.attribute}</div>}
+                {it.kind === 'actionfx' ? <div class="fb fxi">{it.attribute}</div> : art.get(it.charId) ? <img src={GachaAssetManager.url(it.charId)} alt="" draggable={false} /> : <div class="fb">{it.attribute}</div>}
                 <b class="cr">{it.rarity}</b>{it.isNew && <b class="cn">NEW</b>}
               </div>
             </div>
           ))}</div>
         )}
-        {step.k === 'movie' && <Movie it={items[(step as any).i]} art={!!art.get(items[(step as any).i].charId)} cat={p.cat} />}
+        {step.k === 'movie' && (items[(step as any).i].kind === 'actionfx'
+          ? <FxReveal it={items[(step as any).i]} />
+          : <Movie it={items[(step as any).i]} art={!!art.get(items[(step as any).i].charId)} cat={p.cat} />)}
       </div>
       {confirmOn && plan?.confirm && <div class={`g-confirm c-${plan.confirm}`}>{plan.confirm} 確定！</div>}
       {skipWait && <div class="g-wait">結果を受信中…</div>}
@@ -260,13 +283,13 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
           <h2>募集結果{recovered ? '（前回の結果を復元）' : ''}</h2>
           <div class={`g-rlist n${items.length}`}>{items.map((it, i) => (
             <div class={`g-ritem r-${it.rarity}`} style={{ ...rarityVars(it.rarity), '--d': i } as any}>
-              <div class="pic">{art.get(it.charId) ? <img src={GachaAssetManager.url(it.charId)} alt="" draggable={false} /> : <div class="fb">{it.attribute}</div>}</div>
+              <div class="pic">{it.kind === 'actionfx' ? <div class="fb fxi">{it.attribute}</div> : art.get(it.charId) ? <img src={GachaAssetManager.url(it.charId)} alt="" draggable={false} /> : <div class="fb">{it.attribute}</div>}</div>
               <b class="cr">{it.rarity}</b>
               <div class="nm">{it.name}{it.sub && <small>「{it.sub}」</small>}</div>
-              <div class="st">{it.isNew ? <span class="chip ok">NEW</span> : <span class="muted">交換P +{it.points}</span>}</div>
+              <div class="st">{it.isNew ? <span class="chip ok">NEW</span> : <span class="muted">{it.kind === 'actionfx' ? '演出P' : '交換P'} +{it.points}</span>}</div>
             </div>
           ))}</div>
-          <p class="muted">最高レアリティ: <b style={{ color: RARITY_FX[top].color }}>{top}</b> ／ NEW {items.filter((x) => x.isNew).length}体 ／ 交換P +{items.reduce((a, x) => a + x.points, 0)}</p>
+          <p class="muted">最高レアリティ: <b style={{ color: RARITY_FX[top].color }}>{top}</b> ／ NEW {items.filter((x) => x.isNew).length}{items[0]?.kind === 'actionfx' ? '種' : '体'} ／ {items[0]?.kind === 'actionfx' ? '演出P' : '交換P'} +{items.reduce((a, x) => a + x.points, 0)}</p>
           <button class="btn primary" style={{ width: '100%' }} onClick={close}>閉じる</button>
         </div>
       )}

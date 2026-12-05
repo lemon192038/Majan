@@ -5,7 +5,8 @@ import { DB, tx } from '../db/index.js';
 import { Account, getProfile } from '../accounts.js';
 import { CHARACTERS } from '../config/catalog.js';
 import { CURRENT_SEASON, applyRankPoints, rankPointDelta } from '../config/progression.js';
-import { recordMissionEvent, rewardGameCompletion } from '../economy.js';
+import { fxLoadouts, recordMissionEvent, rewardGameCompletion } from '../economy.js';
+import { ACTION_FX, FX_CATEGORIES, defaultFx } from '../config/actionfx.js';
 import { notify } from '../social.js';
 import { MSG, err, randCode } from '../util.js';
 import { GameRoom, MatchMode, RoomTiming, SeatInfo } from './room.js';
@@ -57,6 +58,16 @@ function botName(usedBases: Set<string>): string {
   return randomInt(3) === 0 ? n + String(randomInt(1000)) : n;
 }
 /** 段位(0=新人…21=雀神) → CPUレベル(1..MAX_LEVEL) */
+/** CPU・ボットの演出: 標準または N〜SR からランダム（人間らしさのため。演出は対局性能に無関係） */
+function botFx(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const c of FX_CATEGORIES) {
+    const pool = ACTION_FX.filter((f) => f.category === c && f.acquisition === 'gacha' && (f.rarity === 'N' || f.rarity === 'R' || f.rarity === 'SR'));
+    out[c] = randomInt(3) === 0 ? defaultFx(c) : pool[randomInt(pool.length)].id;
+  }
+  return out;
+}
+
 export function botLevelForTier(tier: number): number {
   const t = Math.max(0, Math.min(21, tier));
   return Math.max(1, Math.min(MAX_LEVEL, 3 + Math.round((t / 21) * (MAX_LEVEL - 4))));
@@ -107,7 +118,9 @@ export class MatchManager {
     if (this.activeMatchCount() > 500) throw err(503, 'busy', '対局サーバーが混雑しています。時間をおいて再試行してください。');
     // 席順（起家）はサーバー側でランダム化
     const order = seatsIn.map((s) => ({ s, k: randomInt(1 << 30) })).sort((a, b) => a.k - b.k).map((x) => x.s);
-    const seats: SeatInfo[] = order.map((s) => ({ ...s, connected: s.cpu !== null, consecutiveTimeouts: 0, manualDecisions: 0, autoDecisions: 0 }));
+    // 装備演出は開始時点でスナップショット（対局中に装備変更しても現在の対局には影響しない）
+    const loadouts = await fxLoadouts(this.db, order.flatMap((s) => (s.accountId !== null ? [s.accountId] : [])));
+    const seats: SeatInfo[] = order.map((s) => ({ ...s, connected: s.cpu !== null, consecutiveTimeouts: 0, manualDecisions: 0, autoDecisions: 0, fx: s.accountId !== null ? loadouts.get(s.accountId) : botFx() }));
     const id = randomUUID();
     const room = new GameRoom(id, mode, rules, seats, { allowSpectate, timing: this.timing, onEnd: (r) => void this.persist(r), walls });
     this.rooms.set(id, room);

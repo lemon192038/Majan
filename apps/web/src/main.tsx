@@ -8,6 +8,7 @@ import { Play, RoomScreen } from './screens/Play';
 import { GameScreen } from './screens/Game';
 import { Collection } from './screens/Collection';
 import { Shop } from './screens/Shop';
+import { ActionFxScreen } from './screens/ActionFx';
 import { Social, ProfileScreen } from './screens/Social';
 import { History, Replay, Stats, Ranking } from './screens/Records';
 import { Missions } from './screens/Missions';
@@ -18,7 +19,7 @@ import { route, go } from './nav';
 
 const TABS: [string, string, string][] = [['/home', 'ホーム', '🏠'], ['/play', '対局', '🀄'], ['/collection', '図鑑', '📖'], ['/shop', 'ショップ', '💎'], ['/social', '交流', '💬']];
 const MENU: [string, string][] = [
-  ['/profile/me', 'プロフィール'], ['/stats', '戦績'], ['/history', '対局履歴・牌譜'], ['/missions', 'ミッション・実績'], ['/ranking', 'ランキング'],
+  ['/profile/me', 'プロフィール'], ['/stats', '戦績'], ['/history', '対局履歴・牌譜'], ['/actionfx', 'アクション演出'], ['/missions', 'ミッション・実績'], ['/ranking', 'ランキング'],
   ['/news', 'お知らせ'], ['/events', 'イベント・大会'], ['/learn', '麻雀を学ぶ'], ['/settings', '設定'], ['/help', 'ヘルプ'], ['/terms', '利用規約'], ['/privacy', 'プライバシー'],
 ];
 const TITLES: Record<string, string> = Object.fromEntries([...TABS.map(([r, l]) => [r, l]), ...MENU, ['/admin', '管理']]);
@@ -39,6 +40,7 @@ function Shell() {
     case 'room': page = <RoomScreen code={parts[1]} />; break;
     case 'collection': page = <Collection />; break;
     case 'shop': page = <Shop />; break;
+    case 'actionfx': page = <ActionFxScreen />; break;
     case 'social': page = <Social />; break;
     case 'profile': page = <ProfileScreen id={parts[1]} />; break;
     case 'stats': page = <Stats />; break;

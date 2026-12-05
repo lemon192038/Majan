@@ -235,4 +235,18 @@ FROM accounts a
 ON CONFLICT (account_id, idempotency_key) DO NOTHING;
 `,
   },
+  {
+    id: 5,
+    name: 'actionfx_equip',
+    // 麻雀アクション演出の装備（カテゴリごとに1つ。未設定は標準演出）。D-054
+    sql: `
+CREATE TABLE IF NOT EXISTS actionfx_equip (
+  account_id BIGINT NOT NULL REFERENCES accounts(id),
+  category TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  PRIMARY KEY(account_id, category)
+);
+`,
+  },
 ];

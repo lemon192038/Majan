@@ -15,6 +15,8 @@ export interface SeatInfo {
   consecutiveTimeouts: number;
   manualDecisions: number;
   autoDecisions: number;
+  /** 対局開始時点の装備アクション演出（途中変更は反映しない）。D-054 */
+  fx?: Record<string, string>;
 }
 
 export interface Listener { accountId: number | null; send: (msg: unknown) => void; blocked?: Set<number> }
@@ -239,7 +241,7 @@ export class GameRoom {
       rules: this.rules,
       roundLabel: roundLabel(r.roundWind, r.roundNumber, r.honba),
       allLast: this.game.isAllLast(),
-      players: this.seats.map((s) => ({ name: s.name, publicId: s.publicId, characterId: s.characterId, costumeId: s.costumeId, isCpu: this.mode === 'ranked' ? false : !!s.cpu, cpu: this.mode === 'ranked' ? null : s.cpu, connected: s.cpu ? true : s.connected })),
+      players: this.seats.map((s) => ({ name: s.name, publicId: s.publicId, characterId: s.characterId, costumeId: s.costumeId, isCpu: this.mode === 'ranked' ? false : !!s.cpu, cpu: this.mode === 'ranked' ? null : s.cpu, connected: s.cpu ? true : s.connected, fx: s.fx ?? null })),
       view,
       finished: this.finished,
       startedAt: this.startedAt,

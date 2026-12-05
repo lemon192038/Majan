@@ -44,6 +44,11 @@ export const GachaResultManager = {
   /** サーバー結果 → 表示用データ（名前・世界観などをカタログから付与） */
   toReveal(results: PullItem[], cat: any): RevealItem[] {
     return results.map((r) => {
+      const fx = cat.actionFx?.items?.find((f: any) => f.id === r.itemId);
+      if (fx) {
+        const word = ({ pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン' } as Record<string, string>)[fx.category] ?? '';
+        return { ...r, kind: 'actionfx', fxId: fx.id, charId: '', name: fx.name, sub: `${word}演出`, world: 'アクション演出', attribute: fx.icon };
+      }
       const ch = cat.characters.find((c: any) => c.id === r.itemId);
       if (ch) return { ...r, kind: 'character', charId: ch.id, name: ch.name, world: ch.world, attribute: ch.attribute };
       const cos = cat.costumes.find((c: any) => c.id === r.itemId);

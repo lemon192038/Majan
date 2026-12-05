@@ -157,6 +157,27 @@ class AudioMgr {
     } catch { /* 無音で継続 */ }
   }
 
+  /** 麻雀アクション演出の効果音（レシピの sfx 設定から合成） */
+  actionFx(k: string, notes: number[] = [], strong = false) {
+    if (!this.ok()) return;
+    const t = this.ctx!.currentTime;
+    const g = strong ? 1.4 : 1;
+    switch (k) {
+      case 'whoosh': this.noise(t, 0.5, 500, 4500, 0.2 * g, 2); break;
+      case 'impact': this.tone(150, t, 0.45, 'sine', 0.3 * g, 0, 50); this.noise(t, 0.25, 2500, 400, 0.12 * g, 0.8); break;
+      case 'boom': this.tone(90, t, 1.0, 'sine', 0.45 * g, 0, 32); this.noise(t, 0.9, 2000, 200, 0.25 * g, 0.6); break;
+      case 'zap': this.tone(1800, t, 0.35, 'square', 0.05 * g, 0.4, 120); this.noise(t, 0.3, 6000, 1500, 0.2 * g, 1.5); break;
+      case 'rise': this.tone(160, t, 0.8, 'sawtooth', 0.05 * g, 0.4, 1200); this.noise(t, 0.8, 300, 5000, 0.08 * g, 0.8); break;
+      case 'drum': [0, 0.16, 0.3].forEach((d) => this.tone(70, t + d, 0.3, 'sine', 0.4 * g, 0, 40)); break;
+      case 'glass': this.noise(t, 0.2, 5000, 9000, 0.12 * g, 4); break;
+      case 'bell': this.tone(880, t, 1.6, 'sine', 0.08 * g, 0.9); this.tone(880 * 2.76, t, 0.9, 'sine', 0.03 * g, 0.9); break;
+      case 'choir': [220, 277.18, 329.63].forEach((f) => { this.tone(f, t, 1.8, 'sawtooth', 0.025 * g, 0.9); this.tone(f * 1.005, t, 1.8, 'triangle', 0.03 * g, 0.9); }); break;
+      default: this.tone(660, t, 0.5, 'triangle', 0.08 * g, 0.7);
+    }
+    const wave: OscillatorType = k === 'choir' || k === 'bell' ? 'sine' : 'triangle';
+    notes.slice(0, 8).forEach((n, i) => this.tone(523.25 * Math.pow(2, n / 12), t + 0.08 + i * 0.09, 0.7, wave, 0.07, 0.9));
+  }
+
   /** スキップ・終了時: 鳴っている音をすべて止める（二重再生防止） */
   stopAll() {
     this.stopDrone();

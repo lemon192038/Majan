@@ -94,8 +94,8 @@ export function watchMatch(id: string | null) {
 }
 
 // ---------------- 設定 ----------------
-export interface Settings { fontScale: number; reduceMotion: boolean; confirmRiichi: boolean; tapToDiscard: 'double' | 'single'; assist: 'always' | 'needed' | 'riichi' | 'off'; showStamps: boolean; volume: number; voice: number; gachaQuality: 'auto' | 'low' | 'mid' | 'high'; fxCpuDiscard: boolean; fxCpuCall: boolean; fxRiichi: boolean; fxAnim: boolean; fxSpeed: 'normal' | 'fast' | 'fastest' }
-const DEFAULT_SETTINGS: Settings = { fontScale: 1, reduceMotion: false, confirmRiichi: true, tapToDiscard: 'double', assist: 'needed', showStamps: true, volume: 0.6, voice: 0.6, gachaQuality: 'auto', fxCpuDiscard: true, fxCpuCall: true, fxRiichi: true, fxAnim: true, fxSpeed: 'normal' };
+export interface Settings { fontScale: number; reduceMotion: boolean; confirmRiichi: boolean; tapToDiscard: 'double' | 'single'; assist: 'always' | 'needed' | 'riichi' | 'off'; showStamps: boolean; volume: number; voice: number; gachaQuality: 'auto' | 'low' | 'mid' | 'high'; fxCpuDiscard: boolean; fxCpuCall: boolean; fxRiichi: boolean; fxAnim: boolean; fxSpeed: 'normal' | 'fast' | 'fastest'; afxOn: boolean; afxLight: boolean }
+const DEFAULT_SETTINGS: Settings = { fontScale: 1, reduceMotion: false, confirmRiichi: true, tapToDiscard: 'double', assist: 'needed', showStamps: true, volume: 0.6, voice: 0.6, gachaQuality: 'auto', fxCpuDiscard: true, fxCpuCall: true, fxRiichi: true, fxAnim: true, fxSpeed: 'normal', afxOn: true, afxLight: false };
 export const settings = signal<Settings>({ ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('mc_settings') ?? '{}') });
 export function saveSettings(s: Partial<Settings>) {
   settings.value = { ...settings.value, ...s };

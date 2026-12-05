@@ -1,3 +1,4 @@
+import { ACTION_FX, validateActionFx } from './actionfx.js';
 /** キャラクター・衣装・装飾・ガチャ・ショップの設定。対局性能には一切影響しない。 */
 
 export type Rarity = 'N' | 'R' | 'SR' | 'SSR' | 'UR' | 'LR';
@@ -141,7 +142,7 @@ export const DUPLICATE_POINTS: Record<Rarity, number> = { N: 100, R: 200, SR: 40
 export const EXCHANGE_COST: Record<Rarity, number> = { N: 300, R: 600, SR: 1200, SSR: 2400, UR: 4500, LR: 7500 };
 
 export interface Banner {
-  id: string; name: string; kind: 'character' | 'costume'; pool: string; status: 'open';
+  id: string; name: string; kind: 'character' | 'costume' | 'actionfx'; pool: string; status: 'open';
   startAt: string; endAt: string | null;
   /** 通常枠の排出率（%） */
   rates: Partial<Record<Rarity, number>>;
@@ -164,6 +165,13 @@ export const BANNERS: Banner[] = [
     guaranteedRates: { UR: 16.7, SSR: 83.3 },
     pity: { ur: 100 }, costSingle: 250, costTen: 2500, freeDaily: false,
   },
+  {
+    // 麻雀アクション演出（装飾のみ・対局性能に影響なし）。D-054
+    id: 'actionfx', name: 'アクション演出募集', kind: 'actionfx', pool: 'actionfx', status: 'open', startAt: '2026-12-05', endAt: null,
+    rates: { LR: 0.5, UR: 2.0, SSR: 7.5, SR: 20.0, R: 40.0, N: 30.0 },
+    guaranteedRates: { LR: 2.0, UR: 8.0, SSR: 30.0, SR: 60.0 },
+    pity: { lr: 200, ur: 100 }, costSingle: 150, costTen: 1500, freeDaily: true,
+  },
 ];
 
 export function validateCatalog() {
@@ -173,12 +181,14 @@ export function validateCatalog() {
     if (Math.abs(sum - 100) > 1e-9 || Math.abs(gsum - 100) > 1e-9) throw new Error(`banner ${b.id} rates must sum to 100`);
     for (const r of Object.keys(b.rates) as Rarity[]) if (poolItems(b, r).length === 0) throw new Error(`banner ${b.id} has no ${r} items`);
   }
+  validateActionFx();
   const ids = new Set(CHARACTERS.map((c) => c.id));
   if (ids.size !== CHARACTERS.length) throw new Error('duplicate character id');
 }
 
 export function poolItems(b: Banner, r: Rarity): string[] {
   if (b.kind === 'character') return CHARACTERS.filter((c) => c.rarity === r && c.acquisition === 'gacha').map((c) => c.id);
+  if (b.kind === 'actionfx') return ACTION_FX.filter((f) => f.rarity === r && f.acquisition === 'gacha').map((f) => f.id);
   return COSTUMES.filter((c) => c.rarity === r && c.acquisition === 'gacha').map((c) => c.id);
 }
 

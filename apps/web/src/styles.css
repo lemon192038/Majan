@@ -498,3 +498,173 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .fx-fastest .call-pop { animation-duration: .4s; }
 .fx-off .call-pop, .fx-off .meld.m-in, .fx-off .tile.land, .fx-off .z-stick { animation: none; }
 .z-melds { --tile-w: calc(var(--tw0) * .8); }
+
+/* ================= 麻雀アクション演出（D-054） ================= */
+.afx { position: absolute; inset: 0; pointer-events: auto; z-index: 40; overflow: hidden; --d: 1000ms; }
+.afx-seat { inset: auto; width: min(62%, 520px); height: min(46%, 300px); left: 50%; top: 50%; translate: -50% -50%; border-radius: 22px; z-index: 45; }
+.afx-seat.pos-bottom { top: 72%; } .afx-seat.pos-top { top: 26%; }
+.afx-seat.pos-left { left: 27%; } .afx-seat.pos-right { left: 73%; }
+.afx-full { position: fixed; z-index: 120; }
+.afx-preview { position: absolute; }
+.afx-cam { position: absolute; inset: 0; display: grid; place-items: center; }
+.afx-cam > * { grid-area: 1 / 1; }
+.afx-bg { position: absolute; inset: 0; opacity: 0; animation: afx-bg var(--d) ease-out both; }
+.afx-seat { mask-image: radial-gradient(closest-side, #000 62%, transparent); -webkit-mask-image: radial-gradient(closest-side, #000 62%, transparent); }
+.afx-bg.a-spin { animation: afx-bg var(--d) ease-out both, afx-spin calc(var(--d) * 2) linear infinite; scale: 1.6; }
+.afx-bg.a-pulse { animation: afx-bg var(--d) ease-out both, afx-pulse .35s ease-in-out infinite alternate; }
+.afx-bg.a-pan { background-size: 200% 200% !important; animation: afx-bg var(--d) ease-out both, afx-pan calc(var(--d) * .8) linear infinite; }
+.afx-bg.a-flicker { animation: afx-bg var(--d) ease-out both, afx-flicker .22s steps(2) infinite; }
+.afx-bg.a-zoom { animation: afx-bg var(--d) ease-out both, afx-zoom var(--d) ease-out both; }
+.afx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.afx-word { position: relative; z-index: 5; font-weight: 900; font-size: clamp(42px, 11vmin, 120px); letter-spacing: .06em; color: var(--wf); -webkit-text-stroke: 3px var(--ws); paint-order: stroke fill;
+  text-shadow: 0 0 18px var(--wg), 0 0 42px var(--wg); animation: afx-w-slam var(--d) cubic-bezier(.2,.9,.3,1.2) both; white-space: nowrap; }
+.afx-seat .afx-word { font-size: clamp(34px, 7vmin, 78px); }
+.afx-full .afx-word { font-size: clamp(64px, 18vmin, 200px); }
+.afx-word.f-brush { font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-style: italic; transform: skewX(-8deg); }
+.afx-word.f-serif { font-family: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif; }
+.afx-word.f-round { font-family: "Hiragino Maru Gothic ProN", "M PLUS Rounded 1c", sans-serif; }
+.afx-word.f-mono { font-family: ui-monospace, Menlo, monospace; letter-spacing: .2em; }
+.afx-word.f-italic { font-style: italic; transform: skewX(-14deg); }
+.afx-word.m-drop { animation-name: afx-w-drop; } .afx-word.m-zoom { animation-name: afx-w-zoom; } .afx-word.m-shake { animation-name: afx-w-shake; }
+.afx-word.m-spin { animation-name: afx-w-spin; } .afx-word.m-rise { animation-name: afx-w-rise; } .afx-word.m-split { animation-name: afx-w-split; }
+.afx-word.m-type { animation-name: afx-w-type; } .afx-word.m-bounce { animation-name: afx-w-bounce; } .afx-word.m-stretch { animation-name: afx-w-stretch; }
+.afx-word.m-glitch { animation-name: afx-w-glitch; } .afx-word.m-flip { animation-name: afx-w-flip; }
+.afx-name { position: absolute; bottom: 14%; left: 50%; translate: -50% 0; font-weight: 800; font-size: clamp(16px, 3.2vmin, 30px); color: #fff; text-shadow: 0 2px 8px #000; animation: afx-fade var(--d) ease-out both; z-index: 6; }
+.afx-cut { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: flex-start; pointer-events: none; z-index: 4; }
+.afx-cut .afx-art { height: 92%; max-width: 55%; object-fit: contain; filter: drop-shadow(0 0 24px var(--c)); animation: afx-cut var(--d) cubic-bezier(.2,.8,.2,1) both; }
+.afx-preview .afx-cut .afx-art { height: 100%; }
+.cam-shake { animation: afx-shake .09s linear 5 calc(var(--d) * .12); }
+.cam-quake { animation: afx-shake .07s linear 12 calc(var(--d) * .08); }
+.cam-zoom { animation: afx-camzoom var(--d) ease-out both; }
+.cam-tilt { animation: afx-tilt var(--d) ease-out both; }
+.cam-roll { animation: afx-roll var(--d) ease-in-out both; }
+.cam-dolly { animation: afx-dolly var(--d) ease-out both; }
+
+/* --- 部品 --- */
+.afx-part { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; opacity: 0; animation: afx-fade var(--d) ease-out var(--at) both; }
+.afx-part > * { grid-area: 1 / 1; }
+.afx-rings i { width: 30%; aspect-ratio: 1; border-radius: 50%; border: 4px solid var(--pc); box-shadow: 0 0 18px var(--pc); animation: afx-ring calc(var(--d) * .6) ease-out calc(var(--at) + var(--i) * 90ms) both; }
+.afx-rays { background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--pc) 55%, transparent) 0 6deg, transparent 6deg 30deg); mask-image: radial-gradient(closest-side, #000 20%, transparent); -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent); animation: afx-fade var(--d) ease-out var(--at) both, afx-spin calc(var(--d) * 3) linear infinite; scale: 1.8; }
+.afx-rays i { display: none; }
+.afx-glyph span { font-size: clamp(60px, 22vmin, 220px); filter: drop-shadow(0 0 20px var(--pc)); display: block; animation: afx-g-pop var(--d) cubic-bezier(.2,.9,.3,1.3) var(--at) both; }
+.afx-seat .afx-glyph span { font-size: clamp(40px, 12vmin, 120px); }
+.afx-glyph.m-spin span { animation-name: afx-g-spin; } .afx-glyph.m-rise span { animation-name: afx-g-rise; } .afx-glyph.m-fall span { animation-name: afx-g-fall; }
+.afx-glyph.m-sweep span { animation-name: afx-g-sweep; } .afx-glyph.m-pulse span { animation-name: afx-g-pulse; } .afx-glyph.m-orbit span { animation-name: afx-g-orbit; }
+.afx-slash i { width: 140%; height: 6px; background: linear-gradient(90deg, transparent, var(--pc), #fff, var(--pc), transparent); box-shadow: 0 0 20px var(--pc); rotate: calc(-30deg + var(--i) * 40deg); animation: afx-slash calc(var(--d) * .4) ease-out calc(var(--at) + var(--i) * 80ms) both; }
+.afx-lightning i { width: 10%; height: 110%; background: var(--pc); clip-path: polygon(45% 0, 70% 0, 52% 38%, 78% 38%, 30% 100%, 44% 52%, 20% 52%); filter: drop-shadow(0 0 12px var(--pc)); translate: calc((var(--i) - (var(--n) - 1) / 2) * 28%) 0; animation: afx-bolt calc(var(--d) * .5) steps(6) calc(var(--at) + var(--i) * 70ms) both; }
+.afx-pillar { background: linear-gradient(90deg, transparent 35%, color-mix(in srgb, var(--pc) 70%, transparent) 46%, #fff 50%, color-mix(in srgb, var(--pc) 70%, transparent) 54%, transparent 65%); animation: afx-pillar var(--d) ease-out var(--at) both; }
+.afx-crack svg { width: 100%; height: 100%; } .afx-crack path { fill: none; stroke: var(--pc); stroke-width: .8; filter: drop-shadow(0 0 2px var(--pc)); stroke-dasharray: 80; animation: afx-draw calc(var(--d) * .35) ease-out var(--at) both; }
+.afx-portal { background: conic-gradient(from 0deg, var(--pc), var(--pc2), var(--pc), var(--pc2), var(--pc)); width: 60%; aspect-ratio: 1; margin: auto; border-radius: 50%; mask-image: radial-gradient(closest-side, transparent 25%, #000 45%, transparent); -webkit-mask-image: radial-gradient(closest-side, transparent 25%, #000 45%, transparent); animation: afx-portal var(--d) ease-out var(--at) both, afx-spin 1.2s linear infinite; }
+.afx-orb { width: 26%; aspect-ratio: 1; margin: auto; border-radius: 50%; background: radial-gradient(circle, #fff, var(--pc) 45%, transparent 70%); box-shadow: 0 0 60px var(--pc); animation: afx-orb var(--d) ease-out var(--at) both; }
+.afx-grid { background-image: linear-gradient(var(--pc) 1px, transparent 1px), linear-gradient(90deg, var(--pc) 1px, transparent 1px); background-size: 28px 28px; mask-image: radial-gradient(closest-side, #000, transparent); -webkit-mask-image: radial-gradient(closest-side, #000, transparent); animation: afx-fade var(--d) ease-out var(--at) both, afx-pan 1s linear infinite; }
+.afx-waves { background: repeating-radial-gradient(ellipse at 50% 120%, transparent 0 14px, color-mix(in srgb, var(--pc) 50%, transparent) 14px 18px); animation: afx-fade var(--d) ease-out var(--at) both, afx-waves .8s linear infinite; }
+.afx-shards i { width: 9%; aspect-ratio: .5; background: linear-gradient(160deg, #fff, var(--pc)); clip-path: polygon(50% 0, 100% 40%, 60% 100%, 0 60%); --a: calc(var(--i) * 360deg / var(--n)); animation: afx-shard calc(var(--d) * .7) cubic-bezier(.1,.8,.3,1) var(--at) both; }
+.afx-circle svg { width: 70%; aspect-ratio: 1; height: auto; overflow: visible; animation: afx-circle var(--d) ease-out var(--at) both; }
+.afx-seat .afx-circle svg { width: 60%; }
+.afx-circle circle, .afx-circle polygon { fill: none; stroke: var(--pc); stroke-width: 2; filter: drop-shadow(0 0 4px var(--pc)); }
+.afx-circle .dash { stroke-dasharray: 4 7; }
+.afx-clock svg { width: 55%; aspect-ratio: 1; height: auto; animation: afx-circle var(--d) ease-out var(--at) both; }
+.afx-clock circle, .afx-clock line { fill: none; stroke: var(--pc); stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 3px var(--pc)); }
+.afx-clock .hh, .afx-clock .mh { transform-origin: 0 0; animation: afx-spin calc(var(--d) * .5) linear infinite; } .afx-clock .hh { animation-duration: calc(var(--d) * 2); }
+.afx-gear i { font-style: normal; font-size: clamp(60px, 20vmin, 200px); color: var(--pc); text-shadow: 0 0 14px var(--pc); translate: calc((var(--i) - (var(--n) - 1) / 2) * 70%) calc(var(--i) * 12%); animation: afx-fade var(--d) ease-out var(--at) both, afx-spin 1.4s linear infinite; }
+.afx-gear i:nth-child(even) { animation-direction: normal, reverse; }
+.afx-meteor i { width: 22%; height: 4px; border-radius: 4px; background: linear-gradient(90deg, transparent, var(--pc), #fff); box-shadow: 0 0 10px var(--pc); rotate: 35deg; position: absolute; left: calc(var(--i) * 97% / var(--n)); top: -10%; animation: afx-meteor calc(var(--d) * .45) ease-in calc(var(--at) + var(--i) * 60ms) both; }
+.afx-bands { background: repeating-linear-gradient(-12deg, transparent 0 22%, color-mix(in srgb, var(--pc) 40%, transparent) 22% 26%); animation: afx-fade var(--d) ease-out var(--at) both, afx-bands calc(var(--d) * .6) linear infinite; }
+.afx-curtain { background: linear-gradient(90deg, var(--pc) 0 50%, var(--pc2) 50% 100%); animation: afx-curtain var(--d) ease-in-out var(--at) both; }
+.afx-iris { background: radial-gradient(circle, transparent 0, transparent var(--r, 0%), var(--pc) calc(var(--r, 0%) + 1%)); animation: afx-iris var(--d) ease-in-out var(--at) both; }
+.afx-eclipse { width: 34%; aspect-ratio: 1; margin: auto; border-radius: 50%; background: #000; box-shadow: 0 0 0 4px var(--pc), 0 0 50px 14px var(--pc), inset 0 0 20px var(--pc); animation: afx-orb var(--d) ease-out var(--at) both; }
+.afx-flash { background: var(--pc); animation: afx-flash calc(var(--d) * .3) ease-out var(--at) both; }
+.afx-mirror { background: linear-gradient(115deg, transparent 30%, color-mix(in srgb, var(--pc) 70%, #fff) 48%, transparent 66%); animation: afx-mirror calc(var(--d) * .6) ease-in-out var(--at) both; }
+.afx-hexes i { width: 16%; aspect-ratio: 1.15; background: color-mix(in srgb, var(--pc) 30%, transparent); border: 2px solid var(--pc); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); translate: calc(cos(var(--i) * 60deg) * 110%) calc(sin(var(--i) * 60deg) * 110%); animation: afx-g-pop calc(var(--d) * .7) ease-out calc(var(--at) + var(--i) * 40ms) both; }
+.afx-hexes i:nth-child(7) { translate: 0 0; }
+.afx-pulse { background: radial-gradient(circle, color-mix(in srgb, var(--pc) 70%, transparent), transparent 60%); animation: afx-fade var(--d) ease-out var(--at) both, afx-pulse .25s ease-in-out infinite alternate; }
+.afx.light .afx-bg, .afx.light .afx-part { animation-iteration-count: 1 !important; }
+.afx.loop .afx-part, .afx.loop .afx-word, .afx.loop .afx-bg, .afx.loop .afx-name, .afx.loop .afx-cut .afx-art { animation-iteration-count: infinite; }
+
+@keyframes afx-bg { 0% { opacity: 0 } 12% { opacity: 1 } 80% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes afx-fade { 0% { opacity: 0 } 10% { opacity: 1 } 78% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes afx-spin { to { rotate: 360deg } }
+@keyframes afx-pulse { from { filter: brightness(.85) } to { filter: brightness(1.25) } }
+@keyframes afx-pan { from { background-position: 0 0 } to { background-position: 100% 100% } }
+@keyframes afx-flicker { 50% { filter: brightness(1.8) } }
+@keyframes afx-zoom { from { scale: 1.4 } to { scale: 1 } }
+@keyframes afx-waves { to { background-position: 0 -18px } }
+@keyframes afx-bands { to { background-position: 200px 0 } }
+@keyframes afx-ring { 0% { scale: .2; opacity: 1 } 100% { scale: 3.2; opacity: 0 } }
+@keyframes afx-slash { 0% { scale: 0 1; opacity: 1 } 60% { scale: 1 1; opacity: 1 } 100% { scale: 1 .1; opacity: 0 } }
+@keyframes afx-bolt { 0%, 100% { opacity: 0 } 15%, 45%, 75% { opacity: 1 } 30%, 60% { opacity: .2 } }
+@keyframes afx-pillar { 0% { opacity: 0; scale: .1 1 } 20% { opacity: 1; scale: 1 1 } 75% { opacity: 1 } 100% { opacity: 0; scale: 2 1 } }
+@keyframes afx-draw { from { stroke-dashoffset: 80 } to { stroke-dashoffset: 0 } }
+@keyframes afx-portal { 0% { opacity: 0; scale: .1 } 25% { opacity: 1; scale: 1 } 80% { opacity: 1; scale: 1.1 } 100% { opacity: 0; scale: 1.8 } }
+@keyframes afx-orb { 0% { opacity: 0; scale: 0 } 25% { opacity: 1; scale: 1.1 } 50% { scale: .95 } 80% { opacity: 1; scale: 1 } 100% { opacity: 0; scale: 2.4 } }
+@keyframes afx-shard { 0% { opacity: 1; translate: 0 0; rotate: 0deg } 100% { opacity: 0; translate: calc(cos(var(--a)) * 260%) calc(sin(var(--a)) * 260%); rotate: 240deg } }
+@keyframes afx-circle { 0% { opacity: 0; scale: .2; rotate: -90deg } 30% { opacity: 1; scale: 1; rotate: 0deg } 80% { opacity: 1; rotate: 40deg } 100% { opacity: 0; scale: 1.3; rotate: 60deg } }
+@keyframes afx-meteor { 0% { opacity: 0; translate: -50% -100% } 15% { opacity: 1 } 100% { opacity: 0; translate: 250% 600% } }
+@keyframes afx-curtain { 0% { opacity: 0; clip-path: inset(0 50% 0 50%) } 30% { opacity: .9; clip-path: inset(0 0 0 0) } 65% { opacity: .9; clip-path: inset(0 0 0 0) } 100% { opacity: 0; clip-path: inset(0 50% 0 50%) } }
+@property --r { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+@keyframes afx-iris { 0% { opacity: 1; --r: 80% } 40% { opacity: 1; --r: 0% } 60% { opacity: 1; --r: 0% } 100% { opacity: 0; --r: 90% } }
+@keyframes afx-flash { 0% { opacity: 0 } 15% { opacity: .95 } 100% { opacity: 0 } }
+@keyframes afx-mirror { from { opacity: 1; translate: -100% 0 } to { opacity: 1; translate: 100% 0 } }
+@keyframes afx-g-pop { 0% { opacity: 0; scale: 0 } 25% { opacity: 1; scale: 1.2 } 40% { scale: 1 } 80% { opacity: 1 } 100% { opacity: 0; scale: 1.1 } }
+@keyframes afx-g-spin { 0% { opacity: 0; scale: .2; rotate: -360deg } 35% { opacity: 1; scale: 1; rotate: 0deg } 80% { opacity: 1 } 100% { opacity: 0; rotate: 90deg } }
+@keyframes afx-g-rise { 0% { opacity: 0; translate: 0 60% } 35% { opacity: 1; translate: 0 0 } 80% { opacity: 1 } 100% { opacity: 0; translate: 0 -30% } }
+@keyframes afx-g-fall { 0% { opacity: 0; translate: 0 -80% } 35% { opacity: 1; translate: 0 0 } 80% { opacity: 1 } 100% { opacity: 0; translate: 0 20% } }
+@keyframes afx-g-sweep { 0% { opacity: 0; translate: -120% 20% } 40% { opacity: 1; translate: 0 0 } 80% { opacity: 1 } 100% { opacity: 0; translate: 120% -20% } }
+@keyframes afx-g-pulse { 0% { opacity: 0; scale: .5 } 20%, 40%, 60% { opacity: 1; scale: 1.15 } 30%, 50%, 70% { scale: .95 } 100% { opacity: 0; scale: 1.4 } }
+@keyframes afx-g-orbit { 0% { opacity: 0; translate: 80% 0; scale: .5 } 25% { opacity: 1; translate: 0 -40%; scale: .8 } 50% { translate: -60% 0 } 75% { opacity: 1; translate: 0 0; scale: 1.2 } 100% { opacity: 0; scale: 1.4 } }
+@keyframes afx-w-slam { 0% { opacity: 0; scale: 3 } 18% { opacity: 1; scale: .92 } 26% { scale: 1.05 } 32% { scale: 1 } 82% { opacity: 1; scale: 1 } 100% { opacity: 0; scale: 1.15 } }
+@keyframes afx-w-drop { 0% { opacity: 0; translate: 0 -120% } 25% { opacity: 1; translate: 0 6% } 33% { translate: 0 0 } 82% { opacity: 1 } 100% { opacity: 0; translate: 0 20% } }
+@keyframes afx-w-zoom { 0% { opacity: 0; scale: .1; filter: blur(10px) } 30% { opacity: 1; scale: 1.1; filter: blur(0) } 40% { scale: 1 } 82% { opacity: 1 } 100% { opacity: 0; scale: 2.2; filter: blur(6px) } }
+@keyframes afx-w-shake { 0% { opacity: 0; scale: 2 } 15% { opacity: 1; scale: 1 } 18%, 26%, 34% { translate: -6px 3px } 22%, 30%, 38% { translate: 6px -3px } 42% { translate: 0 0 } 82% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes afx-w-spin { 0% { opacity: 0; rotate: -540deg; scale: .2 } 35% { opacity: 1; rotate: 0deg; scale: 1 } 82% { opacity: 1 } 100% { opacity: 0; scale: 1.3 } }
+@keyframes afx-w-rise { 0% { opacity: 0; translate: 0 80%; letter-spacing: .5em } 35% { opacity: 1; translate: 0 0; letter-spacing: .06em } 82% { opacity: 1 } 100% { opacity: 0; translate: 0 -40% } }
+@keyframes afx-w-split { 0% { opacity: 0; clip-path: inset(48% 0 48% 0); scale: 1.4 1 } 30% { opacity: 1; clip-path: inset(0 0 0 0); scale: 1 } 82% { opacity: 1; clip-path: inset(0 0 0 0) } 100% { opacity: 0; clip-path: inset(0 0 100% 0) } }
+@keyframes afx-w-type { 0% { opacity: 1; clip-path: inset(0 100% 0 0) } 40% { clip-path: inset(0 0 0 0) } 82% { opacity: 1 } 100% { opacity: 0; clip-path: inset(0 0 0 0) } }
+@keyframes afx-w-bounce { 0% { opacity: 0; translate: 0 -80%; scale: 1 .6 } 20% { opacity: 1; translate: 0 0; scale: 1.3 .7 } 30% { scale: .85 1.2; translate: 0 -18% } 40% { scale: 1.05 .95; translate: 0 0 } 48% { scale: 1 } 82% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes afx-w-stretch { 0% { opacity: 0; scale: 4 .2 } 22% { opacity: 1; scale: .9 1.1 } 32% { scale: 1 } 82% { opacity: 1 } 100% { opacity: 0; scale: 1.5 .6 } }
+@keyframes afx-w-glitch { 0% { opacity: 0 } 8% { opacity: 1; translate: -8px 0; filter: hue-rotate(90deg) } 14% { translate: 6px 2px; filter: none } 20% { translate: -3px -2px; clip-path: inset(30% 0 40% 0) } 26% { translate: 0 0; clip-path: inset(0 0 0 0) } 82% { opacity: 1 } 90% { translate: 4px 0; filter: hue-rotate(-90deg) } 100% { opacity: 0 } }
+@keyframes afx-w-flip { 0% { opacity: 0; transform: perspective(600px) rotateX(-90deg) } 30% { opacity: 1; transform: perspective(600px) rotateX(10deg) } 40% { transform: perspective(600px) rotateX(0) } 82% { opacity: 1 } 100% { opacity: 0; transform: perspective(600px) rotateX(80deg) } }
+@keyframes afx-cut { 0% { opacity: 0; translate: -60% 0 } 25% { opacity: 1; translate: 0 0 } 80% { opacity: 1; translate: 4% 0 } 100% { opacity: 0; translate: 10% 0 } }
+@keyframes afx-shake { 0%, 100% { translate: 0 0 } 25% { translate: -6px 4px } 50% { translate: 5px -3px } 75% { translate: -3px -4px } }
+@keyframes afx-camzoom { 0% { scale: 1.25 } 100% { scale: 1 } }
+@keyframes afx-tilt { 0% { rotate: -6deg; scale: 1.1 } 100% { rotate: 0deg; scale: 1 } }
+@keyframes afx-roll { 0% { rotate: 0deg } 40% { rotate: 8deg } 70% { rotate: -4deg } 100% { rotate: 0deg } }
+@keyframes afx-dolly { 0% { scale: .7; filter: blur(4px) } 40% { scale: 1.05; filter: blur(0) } 100% { scale: 1 } }
+.reduce-motion .afx .afx-cam { animation: none !important; }
+
+/* 和了演出のコンテナ */
+.afx-win { position: fixed; inset: 0; z-index: 120; background: rgba(5, 6, 20, .55); }
+.afx-win .afx { position: absolute; }
+
+/* --- 画面 --- */
+.afx-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.btn.disabled { opacity: .45; pointer-events: none; }
+.afx-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border-radius: 12px; border: 1px solid #ffffff22; background: #ffffff0c; color: inherit; min-height: 44px; cursor: pointer; }
+.afx-cell.eq { border-color: #6dffb0; box-shadow: 0 0 0 1px #6dffb0 inset; }
+.afx-cell .nm { font-size: 12px; text-align: center; line-height: 1.2; }
+.afx-cell.locked .nm { opacity: .6; }
+.afx-icon { position: relative; display: grid; place-items: center; border-radius: 14px; background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--c) 55%, #1a1f3a), #12152a); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 70%, transparent) inset; }
+.afx-icon.r-SSR { box-shadow: 0 0 0 2px #ffd24a inset, 0 0 10px #ffd24a88; }
+.afx-icon.r-UR { box-shadow: 0 0 0 2px #ff7ad9 inset, 0 0 12px #8a7bff99; }
+.afx-icon.r-LR { box-shadow: 0 0 0 2px #fff inset, 0 0 16px #fff, 0 0 26px #ff7ad9; }
+.afx-icon.locked { background: #10121e; box-shadow: 0 0 0 1px #ffffff22 inset; }
+.afx-icon.locked span { filter: brightness(0); opacity: .55; }
+.afx-icon .lk { position: absolute; right: -4px; bottom: -4px; font-size: 14px; }
+.afx-showcase { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.afx-mini { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0; color: inherit; cursor: pointer; }
+.afx-loadout { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.afx-slot { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 2px; border-radius: 12px; border: 1px solid #ffffff22; background: #ffffff0a; color: inherit; cursor: pointer; min-height: 44px; }
+.afx-slot.on { border-color: #8ab0ff; background: #8ab0ff22; }
+.afx-slot .nm { font-size: 11px; text-align: center; }
+.afx-stage { position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 12px; overflow: hidden; background: #0d3b2e; cursor: pointer; }
+.afx-stage-felt { position: absolute; inset: 0; background: radial-gradient(circle, #1f6e55, #0b3326); }
+.afx-stage .afx-seat { width: 70%; height: 56%; }
+.afx-stage .afx-word { font-size: clamp(30px, 8vmin, 72px); }
+.afx-stage.mode-full .afx-word { font-size: clamp(40px, 11vmin, 100px); }
+.afx-reveal { display: grid; place-items: center; }
+.afx-reveal-stage { position: absolute; inset: 0; z-index: 1; }
+.g-card .front .fxi, .g-ritem .pic .fxi { font-size: 2.2em; display: grid; place-items: center; height: 100%; }
+@media (max-width: 600px) {
+  .afx-loadout { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .afx-seat { width: 86%; }
+}
