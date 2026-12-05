@@ -9,3 +9,4 @@
 - DB は PostgreSQL（本番 Supabase の `mahjong` スキーマ、テスト/ローカルは PGlite）。変更は `apps/server/src/db/pg-migrations.ts` に追記（既存マイグレーションは書き換えない。`migrations.ts` は旧SQLite版で未使用）。
 - 構成: `apps/server/src/core.ts`（通信非依存の本体）→ Node 用 `app.ts` / Cloudflare 用 `apps/worker`（Worker + Durable Object `Hub`）。
 - 秘密情報をコード・ログに出さない（DB接続は Cloudflare secret `DATABASE_URL`、ローカルは `apps/worker/.dev.vars`＝gitignore）。
+- 管理者権限は `accounts.role`（super_admin/admin/moderator/user）のみで判定し、管理APIは `admin.ts` の `staff()` で毎回DB再確認。名前・クライアント状態で権限を付与しない（D-055）。

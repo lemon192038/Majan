@@ -84,47 +84,21 @@ export function News() {
 
 export function Events() {
   const banners = catalog.value.banners;
+  const [ev, setEv] = useState<any>(null);
+  const load = () => void call(api('/api/events')).then(setEv);
+  useEffect(load, []);
+  const claim = async (id: number) => { const r = await call(api(`/api/events/${id}/claim`, {})); if (r) { showToast(`受け取りました${r.cc ? `（${r.cc}CC）` : ''}`); load(); } };
   return <div class="page">
+    <div class="panel"><div class="row"><h2 style={{ margin: 0 }}>イベント</h2><span class="spacer" />{ev && <span class="cc">イベントP {Number(ev.evt).toLocaleString()}</span>}</div>
+      {!ev ? <p>読み込み中…</p> : !ev.events.length ? <p class="muted">開催予定のイベントはありません。</p> : ev.events.map((e: any) => (
+        <div class="panel" style={{ background: 'rgba(255,255,255,.04)' }}>
+          <div class="row"><h3 style={{ margin: 0 }}>{e.title}</h3><span class="spacer" /><span class="muted">{fmtDate(e.start_at)} 〜 {fmtDate(e.end_at)}</span></div>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{e.body}</p>
+          <p class="muted">報酬: {[e.reward_cc ? `${e.reward_cc}CC` : '', e.reward_evt ? `イベントP ${e.reward_evt}` : '', e.reward_item ? 'アイテム' : ''].filter(Boolean).join(' / ') || 'なし'}</p>
+          {e.claimed ? <span class="chip ok">受取済み</span> : e.active ? <button class="btn primary" onClick={() => void claim(e.id)}>報酬を受け取る</button> : <span class="muted">開催前</span>}
+        </div>))}
+    </div>
     <div class="panel"><h2>開催中の募集</h2>{banners.map((b: any) => <p>{b.name}（{b.startAt} 〜 {b.endAt ?? '常設'}）</p>)}</div>
-    <div class="panel"><h2>大会・イベント戦</h2><p class="muted">大会・期間限定イベント戦は準備中です。開始時はお知らせでご案内します。</p></div>
   </div>;
 }
 
-export function Admin() {
-  const [eco, setEco] = useState<any>(null);
-  const [reports, setReports] = useState<any[]>([]);
-  const [ann, setAnn] = useState({ title: '', body: '' });
-  const [grant, setGrant] = useState({ publicId: '', amount: 100, reason: '' });
-  const [sus, setSus] = useState({ publicId: '', reason: '' });
-  const load = () => { void call(api('/api/admin/economy')).then(setEco); void call(api('/api/admin/reports')).then((r) => r && setReports(r)); };
-  useEffect(load, []);
-  const post = async (path: string, body: any, msg: string) => { if (await call(api(path, body))) { showToast(msg); load(); } };
-  return (
-    <div class="page">
-      <div class="panel"><h2>経済指標</h2>{eco && <table class="stats">
-        <tr><td>アカウント数</td><td>{eco.accounts}</td><td>平均所持CC</td><td>{Math.round(eco.avgBalance)}</td></tr>
-        <tr><td>CC発行総額</td><td>{eco.ccGranted.toLocaleString()}</td><td>CC消費総額</td><td>{eco.ccSpent.toLocaleString()}</td></tr>
-        <tr><td>ガチャ回数</td><td>{eco.gachaPulls}</td><td>ショップ購入</td><td>{eco.shopPurchases}</td></tr>
-        <tr><td>ミッション受取</td><td>{eco.missionClaims}</td><td>平均所持キャラ</td><td>{eco.charactersOwnedAvg.toFixed(1)}/{eco.totalCharacters}</td></tr>
-      </table>}</div>
-      <div class="panel"><h2>通報（{reports.filter((r) => r.status !== 'resolved').length}件未対応）</h2>
-        <table class="stats">{reports.map((r) => <tr><td>{fmtDate(r.created_at)}</td><td>{r.target_name}（{r.target_public_id}）</td><td>{r.reason}</td><td>{r.evidence_reference}</td><td>{r.status === 'resolved' ? '対応済' : <button class="btn small" onClick={() => post(`/api/admin/reports/${r.id}/resolve`, {}, '対応済みにしました')}>対応済み</button>}</td></tr>)}</table>
-      </div>
-      <div class="panel"><h2>お知らせ投稿</h2>
-        <input placeholder="タイトル" value={ann.title} onInput={(e) => setAnn({ ...ann, title: (e.target as HTMLInputElement).value })} style={{ width: '100%' }} />
-        <textarea placeholder="本文" value={ann.body} onInput={(e) => setAnn({ ...ann, body: (e.target as HTMLTextAreaElement).value })} style={{ width: '100%', height: 80 }} />
-        <button class="btn primary" onClick={() => post('/api/admin/announcements', ann, '投稿しました')}>投稿</button>
-      </div>
-      <div class="panel"><h2>CC付与（お詫び等・監査ログに記録）</h2><div class="row">
-        <input placeholder="プレイヤーID" value={grant.publicId} onInput={(e) => setGrant({ ...grant, publicId: (e.target as HTMLInputElement).value })} />
-        <input type="number" value={grant.amount} onInput={(e) => setGrant({ ...grant, amount: Number((e.target as HTMLInputElement).value) })} style={{ width: 100 }} />
-        <input placeholder="理由" value={grant.reason} onInput={(e) => setGrant({ ...grant, reason: (e.target as HTMLInputElement).value })} />
-        <button class="btn" onClick={() => post('/api/admin/grant', grant, '付与しました')}>付与</button></div></div>
-      <div class="panel"><h2>利用停止</h2><div class="row">
-        <input placeholder="プレイヤーID" value={sus.publicId} onInput={(e) => setSus({ ...sus, publicId: (e.target as HTMLInputElement).value })} />
-        <input placeholder="理由" value={sus.reason} onInput={(e) => setSus({ ...sus, reason: (e.target as HTMLInputElement).value })} />
-        <button class="btn" onClick={() => post('/api/admin/suspend', { ...sus, suspend: true }, '停止しました')}>停止</button>
-        <button class="btn" onClick={() => post('/api/admin/suspend', { ...sus, suspend: false }, '解除しました')}>解除</button></div></div>
-    </div>
-  );
-}

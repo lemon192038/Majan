@@ -7,7 +7,7 @@ import { bufferedSocket, createCore } from './core.js';
 import { MSG, err } from './util.js';
 
 export { aggregateStats, bufferedSocket } from './core.js';
-export interface AppOptions { db: DB; staticDir?: string; adminNames?: string[] }
+export interface AppOptions { db: DB; staticDir?: string }
 
 /** Node.js 用サーバー（ローカル開発・テスト）。本番は apps/worker（Cloudflare） */
 export function createApp(opts: AppOptions) {

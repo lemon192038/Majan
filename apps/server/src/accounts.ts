@@ -1,6 +1,7 @@
 import { DB, tx } from './db/index.js';
 import { CHARACTERS, COSMETICS, INITIAL_CHARACTERS } from './config/catalog.js';
-import { CURRENT_SEASON, INITIAL_CC, TIERS } from './config/progression.js';
+import { CURRENT_SEASON, TIERS } from './config/progression.js';
+import { settings } from './config/runtime.js';
 import { MSG, err, hashPassword, newToken, randCode, randDigits, sha256, verifyPassword } from './util.js';
 import { grantCC, grantItem, ownsItem } from './economy.js';
 
@@ -36,7 +37,9 @@ export async function register(db: DB, nameIn: unknown, password: unknown): Prom
       .run(id, INITIAL_CHARACTERS[0], `${INITIAL_CHARACTERS[0]}_default`, JSON.stringify([INITIAL_CHARACTERS[0]]), 'title_newbie', 'frame_basic', 'bg_night', 'tile_classic', 'table_blue', JSON.stringify(DEFAULT_VISIBILITY), now);
     for (const c of INITIAL_CHARACTERS) await grantItem(db, id, 'character', c, 'initial');
     for (const c of COSMETICS.filter((x) => x.initial)) await grantItem(db, id, c.type, c.id, 'initial');
-    await grantCC(db, id, INITIAL_CC, 'initial_grant', 'initial', `initial:${id}`);
+    const init = settings().initial;
+    for (const it of init.items) await grantItem(db, id, it.type, it.id, 'initial');
+    await grantCC(db, id, init.cc, 'initial_grant', 'initial', `initial:${id}`);
     const { password_hash: _ph, ...account } = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as unknown as Account & { password_hash?: string };
     return { token: await createSession(db, id), account: account as Account };
   });

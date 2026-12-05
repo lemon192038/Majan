@@ -15,9 +15,10 @@ export const TIERS: Tier[] = [
 export const RANK_BASE: Record<3 | 4, number[]> = { 4: [50, 20, 0, 0], 3: [50, 0, 0] };
 
 /** 段位ポイント計算: 順位基本 + 素点/1000（半分） − ラス時の段位別減点 */
-export function rankPointDelta(players: 3 | 4, length: 'tonpuu' | 'hanchan', rank: number, points: number, returnPoints: number, tier: number): number {
-  const mult = length === 'tonpuu' ? 0.6 : 1;
-  let d = RANK_BASE[players][rank - 1] * mult + Math.round((points - returnPoints) / 2000);
+export function rankPointDelta(players: 3 | 4, length: 'tonpuu' | 'hanchan', rank: number, points: number, returnPoints: number, tier: number, cfg?: { base4: number[]; base3: number[]; tonpuuMult: number }): number {
+  const mult = length === 'tonpuu' ? (cfg?.tonpuuMult ?? 0.6) : 1;
+  const base = cfg ? (players === 4 ? cfg.base4 : cfg.base3) : RANK_BASE[players];
+  let d = base[rank - 1] * mult + Math.round((points - returnPoints) / 2000);
   if (rank === players) d -= TIERS[tier].lossOnLast * mult;
   return Math.round(d);
 }
@@ -61,10 +62,10 @@ export const GAME_COMPLETE_REWARD = 30;
 export const GAME_REWARD_DAILY_CAP = 40;
 export const LOGIN_DAILY = 100;
 /** 30日サイクルの特別報酬 */
-export function loginBonusFor(day: number): { cc: number; costume?: string } {
-  if (day === 30) return { cc: LOGIN_DAILY, costume: 'rino_anniv' };
-  if (day % 7 === 0) return { cc: LOGIN_DAILY + 300 };
-  return { cc: LOGIN_DAILY };
+export function loginBonusFor(day: number, daily = LOGIN_DAILY): { cc: number; costume?: string } {
+  if (day === 30) return { cc: daily, costume: 'rino_anniv' };
+  if (day % 7 === 0) return { cc: daily + 300 };
+  return { cc: daily };
 }
 export const FRIEND_LIMIT = 200;
 export const INITIAL_CC = 3000;

@@ -6,7 +6,8 @@ import { Account, getProfile } from '../accounts.js';
 import { CHARACTERS } from '../config/catalog.js';
 import { CURRENT_SEASON, applyRankPoints, rankPointDelta } from '../config/progression.js';
 import { fxLoadouts, recordMissionEvent, rewardGameCompletion } from '../economy.js';
-import { ACTION_FX, FX_CATEGORIES, defaultFx } from '../config/actionfx.js';
+import { FX_CATEGORIES, defaultFx } from '../config/actionfx.js';
+import { fxInPool, fxItems, settings } from '../config/runtime.js';
 import { notify } from '../social.js';
 import { MSG, err, randCode } from '../util.js';
 import { GameRoom, MatchMode, RoomTiming, SeatInfo } from './room.js';
@@ -30,7 +31,8 @@ export interface FriendRoom {
 const ALLOWED_RULE_KEYS = ['aka', 'kuitan', 'kuikae', 'abortiveDraws', 'multiRon'] as const;
 
 export function sanitizeRules(players: 3 | 4, length: unknown, overrides: Record<string, unknown> = {}): RuleConfig {
-  const o: Partial<RuleConfig> = { length: length === 'tonpuu' ? 'tonpuu' : 'hanchan' };
+  // 管理画面の既定ルールを基準に、作成者の指定で上書き
+  const o: Partial<RuleConfig> = { ...settings().rules, length: length === 'tonpuu' ? 'tonpuu' : 'hanchan' };
   for (const k of ALLOWED_RULE_KEYS) {
     const v = overrides[k];
     if (k === 'multiRon') { if (v === 'atamahane' || v === 'double') o.multiRon = v; }
@@ -41,8 +43,11 @@ export function sanitizeRules(players: 3 | 4, length: unknown, overrides: Record
 
 export function validCpu(c: unknown, fallbackChar?: string): CpuConfig & { characterId: string } {
   const x = (c ?? {}) as Record<string, unknown>;
-  const level = Math.max(1, Math.min(MAX_LEVEL, Math.round(Number(x.level) || 8)));
-  const personality = (typeof x.personality === 'string' && x.personality in PERSONALITIES ? x.personality : 'balance') as PersonalityId;
+  const cs = settings().cpu;
+  const level = Math.max(cs.minLevel, Math.min(cs.maxLevel, Math.round(Number(x.level) || 8)));
+  const allowed = cs.personalities.filter((p) => p in PERSONALITIES);
+  const want = typeof x.personality === 'string' ? x.personality : 'balance';
+  const personality = (allowed.includes(want) ? want : allowed.includes('balance') ? 'balance' : allowed[0] ?? 'balance') as PersonalityId;
   // キャラクターと強さは無関係（キャラはランダム/指定の見た目のみ）
   const characterId = typeof x.characterId === 'string' && CHARACTERS.some((ch) => ch.id === x.characterId) ? x.characterId : (fallbackChar ?? CHARACTERS[randomInt(CHARACTERS.length)].id);
   return { level, personality, characterId };
@@ -62,8 +67,8 @@ function botName(usedBases: Set<string>): string {
 function botFx(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const c of FX_CATEGORIES) {
-    const pool = ACTION_FX.filter((f) => f.category === c && f.acquisition === 'gacha' && (f.rarity === 'N' || f.rarity === 'R' || f.rarity === 'SR'));
-    out[c] = randomInt(3) === 0 ? defaultFx(c) : pool[randomInt(pool.length)].id;
+    const pool = fxItems().filter((f) => f.category === c && fxInPool(f) && (f.rarity === 'N' || f.rarity === 'R' || f.rarity === 'SR'));
+    out[c] = randomInt(3) === 0 || !pool.length ? defaultFx(c) : pool[randomInt(pool.length)].id;
   }
   return out;
 }
@@ -78,7 +83,10 @@ export class MatchManager {
   friendRooms = new Map<string, FriendRoom>();
   queues = new Map<string, number[]>();
   /** 段位戦: 人間が揃わないとき、この時間待ったら実力相当のボットで補充する */
-  botFillMs = 15000;
+  private fillOverride: number | null = null;
+  /** 段位戦のボット補充までの時間（管理画面で変更可。テストでは直接上書き） */
+  get botFillMs() { return this.fillOverride ?? settings().cpu.botFillMs; }
+  set botFillMs(v: number) { this.fillOverride = v; }
   private fillTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** accountId → 送信関数群（WebSocket） */
   sockets = new Map<number, Set<(m: unknown) => void>>();
@@ -161,7 +169,7 @@ export class MatchManager {
         const a = (await this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id)) as unknown as Account;
         seats.push(await this.humanSeat(a));
       }
-      const room = await this.createGame('ranked', makeRules(players, { length }), seats, false);
+      const room = await this.createGame('ranked', makeRules(players, { ...settings().rules, length }), seats, false);
       return { status: 'matched', matchId: room.id };
     }
     if (!this.fillTimers.has(key)) this.resetFillTimer(key, players, length);
@@ -197,7 +205,7 @@ export class MatchManager {
     const used = new Set(seats.map((s) => s.name));
     while (seats.length < players) seats.push(this.rankedBotSeat(level, used));
     try {
-      await this.createGame('ranked', makeRules(players, { length }), seats, false);
+      await this.createGame('ranked', makeRules(players, { ...settings().rules, length }), seats, false);
     } catch (e) {
       for (const id of ids) this.push(id, { t: 'queueError', message: (e as Error).message });
     }
@@ -348,7 +356,7 @@ export class MatchManager {
           if (room.mode === 'ranked') {
             const players = room.rules.players;
             const cur = (await this.db.prepare('SELECT tier, points, peak_tier, games FROM rank_profiles WHERE account_id = ? AND players = ? AND season_id = ?').get(s.accountId, players, CURRENT_SEASON) as { tier: number; points: number; peak_tier: number; games: number } | undefined) ?? { tier: 0, points: 0, peak_tier: 0, games: 0 };
-            const delta = rankPointDelta(players, room.rules.length, f.rank, f.points, room.rules.returnPoints, cur.tier);
+            const delta = rankPointDelta(players, room.rules.length, f.rank, f.points, room.rules.returnPoints, cur.tier, settings().rank);
             const next = applyRankPoints(cur.tier, cur.points, delta);
             await this.db.prepare('INSERT INTO rank_profiles (account_id, players, season_id, tier, points, peak_tier, games) VALUES (?,?,?,?,?,?,?) ON CONFLICT(account_id, players, season_id) DO UPDATE SET tier=excluded.tier, points=excluded.points, peak_tier=excluded.peak_tier, games=excluded.games')
               .run(s.accountId, players, CURRENT_SEASON, next.tier, next.points, Math.max(cur.peak_tier, next.tier), cur.games + 1);

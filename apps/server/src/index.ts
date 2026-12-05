@@ -13,6 +13,5 @@ if (process.env.DATABASE_URL) {
   db = await openPglite(process.env.DB_PATH ?? resolve(process.cwd(), 'data/pglite'));
 }
 const staticDir = resolve(process.env.STATIC_DIR ?? new URL('../../web/dist', import.meta.url).pathname);
-const adminNames = (process.env.ADMIN_NAMES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-const { server } = createApp({ db, staticDir, adminNames });
+const { server } = createApp({ db, staticDir });
 server.listen(port, () => console.log(`MAHJONG CHRONICLE server: http://localhost:${port}`));

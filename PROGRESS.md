@@ -1,5 +1,11 @@
 # PROGRESS
 
+## SUPER ADMIN 管理者システム（D-055）: 実装・テスト済み
+- サーバー: `apps/server/src/admin.ts`（権限・全管理API・監査・二重確認）、`config/runtime.ts`（即時反映の設定/ガチャ/演出・検証・自動バックアップ）、マイグレーション6（role付与・game_config・game_events・admin_backups）。
+- UI: `apps/web/src/admin/AdminConsole.tsx`（#/admin、左メニュー・ダーク・PC/iPad/スマホ）。サイドメニューに staff のみ「管理コンソール」。
+- テスト: `apps/server/test/admin.test.ts` 11件 + 全体100件合格。Playwright（PC/iPad/iPhone）で一般ユーザー拒否（localStorage改ざん含む）・全11画面表示・通貨付与フロー確認。
+- 未検証: 実機 iPad。エラーログはメモリ保持。
+
 ## 麻雀アクション演出 ガチャ・図鑑・装備（D-054）: 実装・テスト済み
 - 100種（5カテゴリ×20）＋標準5種。画面 `#/actionfx`（ガチャ/図鑑/装備/交換所/履歴、ショップとサイドメニューから導線）。共通プレイヤーで対局・プレビュー・ガチャ獲得演出を再生。
 - テスト: server.test「アクション演出」2件（カタログ構成・確率合計、抽選→重複FP→交換→装備検証→開始時スナップショット/途中変更非反映）。Playwright（PC/iPad/スマホ＋軽量モード）で10連・単発獲得演出・図鑑シルエット・プレビュー・対局中の鳴き3種の順次再生（重複なし）・不正IDの標準フォールバック・ロン演出→結果画面遷移、ページエラー0。

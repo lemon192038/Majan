@@ -13,7 +13,7 @@ let base = '';
 let app: ReturnType<typeof createApp>;
 
 beforeAll(async () => {
-  app = createApp({ db: await openPglite(), adminNames: ['admin'] });
+  app = createApp({ db: await openPglite() });
   app.mm.timing = { turnMs: 400, callMs: 200, awayMs: 50, cpuMinMs: 1, cpuMaxMs: 3, roundEndMs: 5 };
   app.server.keepAliveTimeout = 120_000;
   await new Promise<void>((r) => app.server.listen(0, r));
@@ -55,8 +55,9 @@ describe('認証・プロフィール', () => {
     expect((await api('/api/me', { token: u.token })).status).toBe(401);
     const v = await user('cachez');
     const adm = await user('admin');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(adm.account.id);
     expect((await api('/api/me', { token: v.token })).status).toBe(200);
-    expect((await api('/api/admin/suspend', { token: adm.token, body: { publicId: v.account.public_id, reason: 't' } })).status).toBe(200);
+    expect((await api(`/api/admin/players/${v.account.public_id}/status`, { token: adm.token, body: { status: 'suspended', reason: 't' } })).status).toBe(200);
     expect((await api('/api/me', { token: v.token })).status).toBe(401);
   });
   it('学習: サーバーで正誤判定し、初回クリアのみ10CC', async () => {
@@ -267,7 +268,7 @@ describe('交流', () => {
     expect((await api('/api/admin/economy', { token: u.token })).status).toBe(403);
     const ad = (await api('/api/auth/login', { body: { name: 'admin', password: 'password123' } })).data as { token: string };
     expect((await api('/api/admin/economy', { token: ad.token })).status).toBe(200);
-    expect((await api('/api/admin/grant', { token: ad.token, body: { publicId: u.account.public_id, amount: 100, reason: 'お詫び' } })).status).toBe(200);
+    expect((await api(`/api/admin/players/${u.account.public_id}/currency`, { token: ad.token, body: { currency: 'CC', amount: 100, reason: 'お詫び' } })).status).toBe(200);
   });
 });
 

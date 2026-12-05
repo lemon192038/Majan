@@ -1,13 +1,17 @@
 import { randomInt } from 'node:crypto';
 import { DB, tx } from './db/index.js';
 import {
-  BANNERS, Banner, CHARACTERS, CHARACTER_PRICE, COSMETICS, COSTUMES, COSTUME_PRICE, DUPLICATE_POINTS, EXCHANGE_COST, Rarity, RARITIES, poolItems,
+  CHARACTERS, CHARACTER_PRICE, COSMETICS, COSTUMES, COSTUME_PRICE, DUPLICATE_POINTS, EXCHANGE_COST, Rarity, RARITIES,
 } from './config/catalog.js';
-import { GAME_COMPLETE_REWARD, GAME_REWARD_DAILY_CAP, MISSIONS, MissionDef, MissionEvent, loginBonusFor } from './config/progression.js';
+import { MISSIONS, MissionDef, MissionEvent, loginBonusFor } from './config/progression.js';
 import { MSG, err, jstDateKey, jstWeekKey } from './util.js';
-import { ACTION_FX, FX_CATEGORIES, FX_DUP_POINTS, FX_EXCHANGE_COST, FxCategory, defaultFx, fxById } from './config/actionfx.js';
+import { FX_CATEGORIES, FX_DUP_POINTS, FX_EXCHANGE_COST, FxCategory, defaultFx } from './config/actionfx.js';
+import { bannerOpen, banners, fxFind, fxItems, poolOf, settings, RuntimeBanner } from './config/runtime.js';
+const fxById = fxFind;
 
-export type Currency = 'CC' | 'EP' | 'FP';
+/** CC=クロニクルコイン / EP=交換P / FP=演出P / EVT=イベントP */
+export type Currency = 'CC' | 'EP' | 'FP' | 'EVT';
+export const CURRENCIES: Currency[] = ['CC', 'EP', 'FP', 'EVT'];
 
 export async function balance(db: DB, accountId: number, currency: Currency = 'CC'): Promise<number> {
   const r = await db.prepare('SELECT balance_after FROM currency_ledger WHERE account_id = ? AND currency = ? ORDER BY id DESC LIMIT 1').get(accountId, currency) as { balance_after: number } | undefined;
@@ -15,14 +19,14 @@ export async function balance(db: DB, accountId: number, currency: Currency = 'C
 }
 
 /** CC・EP・FP（演出ポイント）の残高を1クエリで取得 */
-export async function balances(db: DB, accountId: number): Promise<{ cc: number; ep: number; fp: number }> {
+export async function balances(db: DB, accountId: number): Promise<{ cc: number; ep: number; fp: number; evt: number }> {
   const q = (c: string) => `(SELECT balance_after FROM currency_ledger WHERE account_id = ? AND currency = '${c}' ORDER BY id DESC LIMIT 1)`;
-  const r = await db.prepare(`SELECT ${q('CC')} AS cc, ${q('EP')} AS ep, ${q('FP')} AS fp`).get(accountId, accountId, accountId) as { cc: number | null; ep: number | null; fp: number | null };
-  return { cc: Number(r.cc ?? 0), ep: Number(r.ep ?? 0), fp: Number(r.fp ?? 0) };
+  const r = await db.prepare(`SELECT ${q('CC')} AS cc, ${q('EP')} AS ep, ${q('FP')} AS fp, ${q('EVT')} AS evt`).get(accountId, accountId, accountId, accountId) as { cc: number | null; ep: number | null; fp: number | null; evt: number | null };
+  return { cc: Number(r.cc ?? 0), ep: Number(r.ep ?? 0), fp: Number(r.fp ?? 0), evt: Number(r.evt ?? 0) };
 }
 
 /** 台帳への記帳（冪等キー重複時は false を返し何もしない） */
-async function post(db: DB, accountId: number, currency: Currency, amount: number, type: string, ref: string | null, key: string | null): Promise<boolean> {
+export async function post(db: DB, accountId: number, currency: Currency, amount: number, type: string, ref: string | null, key: string | null): Promise<boolean> {
   if (!Number.isInteger(amount)) throw new Error('amount must be integer');
   return tx(db, async () => {
     // 同一アカウントの記帳を直列化（同時リクエストによる二重消費を防止）
@@ -41,7 +45,7 @@ export const spendCC = (db: DB, id: number, amount: number, type: string, ref: s
 
 /** 台帳の整合性検証（残高 = 金額の総和） */
 export async function verifyLedger(db: DB, accountId: number): Promise<boolean> {
-  for (const cur of ['CC', 'EP', 'FP']) {
+  for (const cur of CURRENCIES) {
     const rows = await db.prepare('SELECT amount, balance_after FROM currency_ledger WHERE account_id = ? AND currency = ? ORDER BY id').all(accountId, cur) as { amount: number; balance_after: number }[];
     let s = 0;
     for (const r of rows) { s += r.amount; if (s !== r.balance_after || s < 0) return false; }
@@ -86,8 +90,10 @@ const atLeastUR = (r: Rarity) => r === 'UR' || r === 'LR';
 export interface PullResult { itemId: string; rarity: Rarity; isNew: boolean; points: number; slot: 'normal' | 'guaranteed' | 'pity' }
 
 export async function gachaPull(db: DB, accountId: number, bannerId: string, count: 1 | 10, opts: { free?: boolean; key?: string; rand?: (n: number) => number } = {}): Promise<{ results: PullResult[]; cost: number; bannerId: string; recovered?: boolean }> {
-  const b = BANNERS.find((x) => x.id === bannerId);
+  const b = banners().find((x) => x.id === bannerId);
   if (!b) throw err(404, 'not_found', MSG.notFound);
+  // 非公開・期間外のガチャは引けない（ただし同じキーの結果復元は下で許可）
+  const open = bannerOpen(b);
   if (count !== 1 && count !== 10) throw err(400, 'invalid', MSG.invalid);
   const rand = opts.rand ?? randomInt;
   return tx(db, async () => {
@@ -96,6 +102,7 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
       const prev = await db.prepare('SELECT banner_id, result_items, cost FROM gacha_history WHERE account_id = ? AND idem_key = ?').get(accountId, opts.key) as { banner_id: string; result_items: string; cost: number } | undefined;
       if (prev) return { results: JSON.parse(prev.result_items) as PullResult[], cost: Number(prev.cost), bannerId: prev.banner_id, recovered: true };
     }
+    if (!open) throw err(400, 'closed', 'このガチャは現在開催されていません。');
     let cost = count === 10 ? b.costTen : b.costSingle;
     if (opts.free) {
       if (!b.freeDaily || count !== 1) throw err(400, 'invalid', MSG.invalid);
@@ -123,7 +130,8 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
       st.total++;
       st.since_lr = rarity === 'LR' ? 0 : st.since_lr + 1;
       st.since_ur = atLeastUR(rarity) ? 0 : st.since_ur + 1;
-      const pool = poolItems(b, rarity);
+      const pool = poolOf(b, rarity);
+      if (!pool.length) throw err(500, 'config', 'ガチャ設定に排出対象がありません。管理者にお問い合わせください。');
       const itemId = pool[rand(pool.length)];
       const type = b.kind === 'character' ? 'character' : b.kind === 'actionfx' ? 'actionfx' : 'costume';
       const isNew = await grantItem(db, accountId, type, itemId, `gacha:${b.id}`);
@@ -145,15 +153,15 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
 export async function gachaState(db: DB, accountId: number) {
   const rows = await db.prepare('SELECT pool, since_lr, since_ur, total FROM gacha_state WHERE account_id = ?').all(accountId) as { pool: string; since_lr: number; since_ur: number; total: number }[];
   const freeUsed: string[] = [];
-  for (const b of BANNERS.filter((x) => x.freeDaily)) if (await db.prepare('SELECT 1 FROM gacha_history WHERE account_id = ? AND banner_id = ?').get(accountId, `free_gacha:${b.id}:${jstDateKey()}`)) freeUsed.push(b.id);
+  for (const b of banners().filter((x) => x.freeDaily)) if (await db.prepare('SELECT 1 FROM gacha_history WHERE account_id = ? AND banner_id = ?').get(accountId, `free_gacha:${b.id}:${jstDateKey()}`)) freeUsed.push(b.id);
   return { pools: rows, freeUsed };
 }
 
 /** 提供割合（個別アイテム単位） */
-export function bannerRates(b: Banner) {
+export function bannerRates(b: RuntimeBanner) {
   const items: { itemId: string; rarity: Rarity; rate: number; guaranteedRate: number }[] = [];
   for (const r of RARITIES) {
-    const pool = poolItems(b, r);
+    const pool = poolOf(b, r);
     for (const id of pool) items.push({ itemId: id, rarity: r, rate: (b.rates[r] ?? 0) / pool.length, guaranteedRate: (b.guaranteedRates[r] ?? 0) / pool.length });
   }
   return items;
@@ -203,7 +211,7 @@ export async function claimLoginBonus(db: DB, accountId: number) {
     const n = (await db.prepare('SELECT COUNT(*) AS c FROM login_bonus WHERE account_id = ?').get(accountId) as { c: number }).c;
     const day = (n % 30) + 1; // 途切れても没収・リセットしない累計方式
     await db.prepare('INSERT INTO login_bonus (account_id, date_key, cycle_day, created_at) VALUES (?,?,?,?)').run(accountId, dateKey, day, Date.now());
-    const reward = loginBonusFor(day);
+    const reward = loginBonusFor(day, settings().rewards.loginDaily);
     let cc = reward.cc;
     let costume: string | undefined;
     if (reward.costume) {
@@ -276,8 +284,9 @@ export async function rewardGameCompletion(db: DB, accountId: number, matchId: s
   const today = jstDateKey();
   const start = Date.parse(today + 'T00:00:00+09:00');
   const n = (await db.prepare("SELECT COUNT(*) AS c FROM currency_ledger WHERE account_id = ? AND transaction_type = 'game_complete' AND created_at >= ?").get(accountId, start) as { c: number }).c;
-  if (n >= GAME_REWARD_DAILY_CAP) return 0;
-  return await grantCC(db, accountId, GAME_COMPLETE_REWARD, 'game_complete', matchId, `game:${matchId}`) ? GAME_COMPLETE_REWARD : 0;
+  const rw = settings().rewards;
+  if (n >= rw.dailyCap) return 0;
+  return await grantCC(db, accountId, rw.gameComplete, 'game_complete', matchId, `game:${matchId}`) ? rw.gameComplete : 0;
 }
 
 export async function economyStats(db: DB) {
@@ -336,7 +345,7 @@ export async function equipFx(db: DB, accountId: number, category: string, itemI
 /** 演出ポイント交換所 */
 export async function exchangeFx(db: DB, accountId: number, itemId: string) {
   const f = fxById(itemId);
-  if (!f || f.acquisition !== 'gacha') throw err(404, 'not_found', MSG.notFound);
+  if (!f || f.acquisition !== 'gacha' || f.published === false) throw err(404, 'not_found', MSG.notFound);
   return tx(db, async () => {
     if (await ownsItem(db, accountId, 'actionfx', f.id)) throw err(409, 'owned', 'すでに所持しています。');
     await post(db, accountId, 'FP', -FX_EXCHANGE_COST[f.rarity], 'fx_exchange', f.id, null);
@@ -358,5 +367,5 @@ export async function fxState(db: DB, accountId: number) {
     balances(db, accountId),
     db.prepare("SELECT since_lr, since_ur, total FROM gacha_state WHERE account_id = ? AND pool = 'actionfx'").get(accountId) as Promise<{ since_lr: number; since_ur: number; total: number } | undefined>,
   ]);
-  return { loadout, owned: owned.map((o) => o.item_id), fp, pity: { sinceLr: Number(pity?.since_lr ?? 0), sinceUr: Number(pity?.since_ur ?? 0), total: Number(pity?.total ?? 0) }, total: ACTION_FX.filter((f) => f.acquisition === 'gacha').length };
+  return { loadout, owned: owned.map((o) => o.item_id), fp, pity: { sinceLr: Number(pity?.since_lr ?? 0), sinceUr: Number(pity?.since_ur ?? 0), total: Number(pity?.total ?? 0) }, total: fxItems().filter((f) => f.acquisition === 'gacha' && f.published !== false).length };
 }

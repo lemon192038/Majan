@@ -3,8 +3,10 @@ import { DB, tx } from './db/index.js';
 import * as acc from './accounts.js';
 import * as eco from './economy.js';
 import * as social from './social.js';
-import { ACTION_FX, FX_DUP_POINTS, FX_EXCHANGE_COST } from './config/actionfx.js';
-import { BANNERS, CHARACTERS, COSMETICS, COSTUMES, PHRASES, STAMPS, CHARACTER_PRICE, COSTUME_PRICE, EXCHANGE_COST, validateCatalog } from './config/catalog.js';
+import { FX_DUP_POINTS, FX_EXCHANGE_COST } from './config/actionfx.js';
+import { bannerOpen, banners, ensureLoaded, fxItems, settings } from './config/runtime.js';
+import { ErrorEntry, isStaff, registerAdmin } from './admin.js';
+import { CHARACTERS, COSMETICS, COSTUMES, PHRASES, STAMPS, CHARACTER_PRICE, COSTUME_PRICE, EXCHANGE_COST, validateCatalog } from './config/catalog.js';
 import { CURRENT_SEASON, MISSIONS, TIERS } from './config/progression.js';
 import { LEARN_REWARD_CC, LESSONS, LESSON_IDS, PARTS, publicLessons, validateLessons } from './config/learn.js';
 import { MatchManager } from './match/manager.js';
@@ -13,7 +15,7 @@ import { ApiError, MSG, RateLimiter, err } from './util.js';
 type Ctx = { body: Record<string, unknown>; query: URLSearchParams; params: string[]; token: string | null; me: acc.Account | null };
 type Handler = (c: Ctx) => unknown;
 
-export interface CoreOptions { db: DB; adminNames?: string[] }
+export interface CoreOptions { db: DB }
 
 /** WebSocket の抽象（Node の ws / Cloudflare の WebSocketPair の両方に対応） */
 export interface SocketLike {
@@ -54,15 +56,15 @@ export function createCore(opts: CoreOptions) {
     routes.push({ method, re: new RegExp('^' + path.replace(/:[a-zA-Z]+/g, '([^/]+)') + '$'), auth, h });
   const need = (c: Ctx) => c.me!;
   const str = (v: unknown, name = '値') => { if (typeof v !== 'string' || !v) throw err(400, 'invalid', `${name}が不正です。`); return v; };
-  const adminOnly = (c: Ctx) => { if (c.me?.role !== 'admin') throw err(403, 'forbidden', MSG.invalid); return c.me; };
-  const audit = async (actor: number, action: string, target: number | null, detail: unknown) =>
-    await db.prepare('INSERT INTO audit_log (actor_id, action, target_id, detail, created_at) VALUES (?,?,?,?,?)').run(actor, action, target, JSON.stringify(detail), Date.now());
+  const errors: ErrorEntry[] = [];
+  const startedAt = Date.now();
+  /** メンテナンス中は管理者以外の対局開始を止める */
+  const notMaintenance = (c: Ctx) => { const m = settings().maintenance; if (m.on && !isStaff(c.me?.role ?? '')) throw err(503, 'maintenance', m.message || 'メンテナンス中です。'); };
 
   // ---- 認証 ----
   route('POST', '/api/auth/register', false, async (c) => {
-    const r = await acc.register(db, c.body.name, c.body.password);
-    if (opts.adminNames?.includes(r.account.display_name)) { await db.prepare("UPDATE accounts SET role = 'admin' WHERE id = ?").run(r.account.id); r.account.role = 'admin'; acc.invalidateAccount(r.account.id); }
-    return r;
+    // 管理者権限は名前では付与しない（D-055: 権限はサーバー側の accounts.role のみ）
+    return await acc.register(db, c.body.name, c.body.password);
   });
   route('POST', '/api/auth/login', false, async (c) => await acc.login(db, c.body.name, c.body.password));
   route('POST', '/api/auth/logout', true, async (c) => { await acc.logout(db, c.token!); return { ok: true }; });
@@ -71,10 +73,11 @@ export function createCore(opts: CoreOptions) {
   route('GET', '/api/me', true, async (c) => {
     const me = need(c);
     // 独立したクエリは並行実行（DB往復を1回分に）
-    const [profile, { cc, ep }, ranks, unread, loginBonus] = await Promise.all([
+    const [profile, { cc, ep, fp, evt }, ranks, unread, loginBonus] = await Promise.all([
       acc.getProfile(db, me.id), eco.balances(db, me.id), acc.rankInfo(db, me.id), social.unreadCount(db, me.id), eco.loginBonusStatus(db, me.id),
     ]);
-    return { account: me, profile, cc, ep, ranks, unread, loginBonus, activeMatch: mm.activeMatchOf(me.id) };
+    const { admin_perms: _ap, ...account } = me as acc.Account & { admin_perms?: string };
+    return { account, staff: isStaff(me.role), profile, cc, ep, fp, evt, ranks, unread, loginBonus, activeMatch: mm.activeMatchOf(me.id) };
   });
   route('PATCH', '/api/me/profile', true, async (c) => await acc.updateProfile(db, need(c).id, c.body));
   route('GET', '/api/inventory', true, async (c) => {
@@ -87,11 +90,12 @@ export function createCore(opts: CoreOptions) {
   route('GET', '/api/catalog', false, async () => ({
     characters: CHARACTERS, costumes: COSTUMES, cosmetics: COSMETICS, stamps: STAMPS, phrases: PHRASES,
     prices: { character: CHARACTER_PRICE, costume: COSTUME_PRICE, exchange: EXCHANGE_COST },
-    banners: BANNERS.map((b) => ({ ...b, items: eco.bannerRates(b) })), missions: MISSIONS,
+    banners: banners().filter(bannerOpen).map((b) => ({ ...b, items: eco.bannerRates(b) })), missions: MISSIONS,
     tiers: TIERS.map((t) => ({ name: t.name, promoteAt: Number.isFinite(t.promoteAt) ? t.promoteAt : null })), season: CURRENT_SEASON,
     cpu: { levels: LEVEL_NAMES, personalities: Object.values(PERSONALITIES).map((p) => ({ id: p.id, name: p.name, description: p.description })) },
     lessons: LESSON_IDS,
-    actionFx: { items: ACTION_FX, dupPoints: FX_DUP_POINTS, exchange: FX_EXCHANGE_COST },
+    actionFx: { items: fxItems(), dupPoints: FX_DUP_POINTS, exchange: FX_EXCHANGE_COST },
+    config: { fx: settings().fx, maintenance: settings().maintenance, rules: settings().rules, cpu: { minLevel: settings().cpu.minLevel, maxLevel: settings().cpu.maxLevel, personalities: settings().cpu.personalities } },
   }));
 
   // ---- 経済 ----
@@ -133,13 +137,33 @@ export function createCore(opts: CoreOptions) {
   route('POST', '/api/messages/:id', true, async (c) => await social.sendMessage(db, need(c), c.params[0], c.body as Record<string, string>));
   route('GET', '/api/notifications', true, async (c) => await social.notifications(db, need(c).id));
   route('POST', '/api/notifications/read', true, async (c) => { await social.markRead(db, need(c).id, Array.isArray(c.body.ids) ? (c.body.ids as number[]) : undefined); return { ok: true }; });
-  route('GET', '/api/announcements', false, async () => await db.prepare('SELECT * FROM announcements ORDER BY id DESC LIMIT 20').all());
+  route('GET', '/api/announcements', false, async () => await db.prepare('SELECT id, title, body, kind, created_at, updated_at FROM announcements WHERE deleted = 0 ORDER BY id DESC LIMIT 20').all());
+  // ---- イベント（期間中に1回だけ報酬を受け取れる。台帳の冪等キー event:<id>） ----
+  route('GET', '/api/events', true, async (c) => {
+    const now = Date.now();
+    const list = await db.prepare("SELECT id, title, body, start_at, end_at, reward_cc, reward_evt, reward_item FROM game_events WHERE status = 'open' AND end_at >= ? ORDER BY start_at").all(now) as { id: number; start_at: number; end_at: number }[];
+    const claimed = new Set(((await db.prepare("SELECT idempotency_key AS k FROM currency_ledger WHERE account_id = ? AND idempotency_key LIKE 'event:%'").all(need(c).id)) as { k: string }[]).map((r) => r.k));
+    const { evt } = await eco.balances(db, need(c).id);
+    return { evt, events: list.map((e) => ({ ...e, active: e.start_at <= now, claimed: claimed.has(`event:${e.id}`) })) };
+  });
+  route('POST', '/api/events/:id/claim', true, async (c) => {
+    const me = need(c);
+    const e = await db.prepare("SELECT * FROM game_events WHERE id = ? AND status = 'open'").get(Number(c.params[0])) as { id: number; start_at: number; end_at: number; reward_cc: number; reward_evt: number; reward_item: string | null } | undefined;
+    const now = Date.now();
+    if (!e || Number(e.start_at) > now || Number(e.end_at) < now) throw err(400, 'closed', 'このイベントは開催期間外です。');
+    return await tx(db, async () => {
+      if (!await eco.post(db, me.id, 'EVT', Number(e.reward_evt), 'event', String(e.id), `event:${e.id}`)) throw err(409, 'claimed', MSG.claimed);
+      if (Number(e.reward_cc) > 0) await eco.grantCC(db, me.id, Number(e.reward_cc), 'event', String(e.id), `event_cc:${e.id}`);
+      if (e.reward_item) { const [type, ...rest] = e.reward_item.split(':'); await eco.grantItem(db, me.id, type, rest.join(':'), `event:${e.id}`); }
+      return { ok: true, cc: Number(e.reward_cc), evt: Number(e.reward_evt), item: e.reward_item };
+    });
+  });
 
   // ---- 対局 ----
-  route('POST', '/api/matches/cpu', true, async (c) => ({ matchId: (await mm.createCpuMatch(need(c), c.body)).id }));
-  route('POST', '/api/queue/join', true, async (c) => mm.joinQueue(need(c), c.body.players === 3 ? 3 : 4, c.body.length === 'tonpuu' ? 'tonpuu' : 'hanchan'));
+  route('POST', '/api/matches/cpu', true, async (c) => notMaintenance(c) ?? ({ matchId: (await mm.createCpuMatch(need(c), c.body)).id }));
+  route('POST', '/api/queue/join', true, async (c) => notMaintenance(c) ?? mm.joinQueue(need(c), c.body.players === 3 ? 3 : 4, c.body.length === 'tonpuu' ? 'tonpuu' : 'hanchan'));
   route('POST', '/api/queue/leave', true, async (c) => { mm.leaveQueue(need(c).id); return { ok: true }; });
-  route('POST', '/api/rooms', true, async (c) => mm.createFriendRoom(need(c), c.body));
+  route('POST', '/api/rooms', true, async (c) => notMaintenance(c) ?? mm.createFriendRoom(need(c), c.body));
   route('POST', '/api/rooms/:code/join', true, async (c) => mm.joinFriendRoom(need(c), c.params[0], c.body.password as string | undefined));
   route('POST', '/api/rooms/:code/leave', true, async (c) => { mm.leaveFriendRoom(need(c), c.params[0]); return { ok: true }; });
   route('POST', '/api/rooms/:code/cpu', true, async (c) => mm.setRoomCpu(need(c), c.params[0], Number(c.body.seat), c.body.cpu === null ? null : c.body.cpu));
@@ -167,7 +191,7 @@ export function createCore(opts: CoreOptions) {
   const participantReplay = async (c: Ctx) => {
     const me = need(c);
     const seatRow = await db.prepare('SELECT seat FROM match_players WHERE match_id = ? AND account_id = ?').get(c.params[0], me.id) as { seat: number } | undefined;
-    if (!seatRow && me.role !== 'admin') throw err(404, 'not_found', MSG.notFound);
+    if (!seatRow && !isStaff(me.role)) throw err(404, 'not_found', MSG.notFound);
     const r = await db.prepare('SELECT event_data, verified FROM replays WHERE match_id = ?').get(c.params[0]) as { event_data: string; verified: number } | undefined;
     if (!r) throw err(404, 'not_found', MSG.notFound);
     return { rec: JSON.parse(r.event_data), verified: !!r.verified, seat: seatRow?.seat ?? 0 };
@@ -220,38 +244,8 @@ export function createCore(opts: CoreOptions) {
     return { results, cleared, reward };
   });
 
-  // ---- 管理 ----
-  route('GET', '/api/admin/economy', true, async (c) => { adminOnly(c); return await eco.economyStats(db); });
-  route('GET', '/api/admin/reports', true, async (c) => { adminOnly(c); return await db.prepare('SELECT r.*, a.display_name AS target_name, a.public_id AS target_public_id FROM reports r JOIN accounts a ON a.id = r.target_id ORDER BY r.id DESC LIMIT 200').all(); });
-  route('POST', '/api/admin/reports/:id/resolve', true, async (c) => { const a = adminOnly(c)!; await db.prepare("UPDATE reports SET status = 'resolved' WHERE id = ?").run(Number(c.params[0])); await audit(a.id, 'report_resolve', null, { id: c.params[0] }); return { ok: true }; });
-  route('POST', '/api/admin/announcements', true, async (c) => {
-    const a = adminOnly(c)!;
-    const r = await db.prepare('INSERT INTO announcements (title, body, created_at) VALUES (?,?,?) RETURNING id').run(str(c.body.title, 'タイトル'), str(c.body.body, '本文'), Date.now());
-    await audit(a.id, 'announcement', null, { id: Number(r.lastInsertRowid) });
-    return { ok: true };
-  });
-  route('POST', '/api/admin/grant', true, async (c) => {
-    const a = adminOnly(c)!;
-    const t = await acc.accountByPublicId(db, str(c.body.publicId));
-    const amount = Number(c.body.amount);
-    const reason = str(c.body.reason, '理由');
-    if (!t || !Number.isInteger(amount) || amount <= 0 || amount > 100000) throw err(400, 'invalid', MSG.invalid);
-    await eco.grantCC(db, t.id, amount, 'admin_grant', reason, null);
-    await audit(a.id, 'grant_cc', t.id, { amount, reason });
-    return { ok: true };
-  });
-  route('POST', '/api/admin/suspend', true, async (c) => {
-    const a = adminOnly(c)!;
-    const t = await acc.accountByPublicId(db, str(c.body.publicId));
-    if (!t) throw err(404, 'not_found', MSG.notFound);
-    const status = c.body.suspend === false ? 'active' : 'suspended';
-    await db.prepare('UPDATE accounts SET status = ? WHERE id = ?').run(status, t.id);
-    acc.invalidateAccount(t.id);
-    if (status === 'suspended') await db.prepare('DELETE FROM sessions WHERE account_id = ?').run(t.id);
-    await audit(a.id, 'suspend', t.id, { status, reason: c.body.reason });
-    return { ok: true };
-  });
-  route('GET', '/api/admin/matches', true, async (c) => { adminOnly(c); return await db.prepare('SELECT * FROM matches ORDER BY started_at DESC LIMIT 100').all(); });
+  // ---- 管理（権限はサーバーで毎回検証。admin.ts） ----
+  registerAdmin(route, db, mm, errors, startedAt);
   route('GET', '/api/health', false, async () => ({ ok: true, activeMatches: mm.activeMatchCount() }));
 
   const ipLimiter = new RateLimiter(240, 4);
@@ -262,6 +256,7 @@ export function createCore(opts: CoreOptions) {
     const url = new URL(req.url);
     try {
       if (!ipLimiter.take(ip)) throw err(429, 'rate', MSG.rate);
+      await ensureLoaded(db);
       const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
       if (!r) throw err(404, 'not_found', MSG.notFound);
       const params = url.pathname.match(r.re)!.slice(1).map(decodeURIComponent);
@@ -281,6 +276,8 @@ export function createCore(opts: CoreOptions) {
     } catch (e) {
       if (e instanceof ApiError) return json(e.status, { error: { code: e.code, message: e.message } });
       console.error(e);
+      errors.push({ at: Date.now(), path: `${req.method} ${url.pathname}`, message: String((e as Error)?.message ?? e).slice(0, 300) });
+      if (errors.length > 200) errors.splice(0, errors.length - 200);
       return json(500, { error: { code: 'internal', message: 'サーバーで問題が発生しました。時間をおいて再試行してください。' } });
     }
   }

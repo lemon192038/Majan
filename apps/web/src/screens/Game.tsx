@@ -59,7 +59,7 @@ export function GameScreen(p: { matchId: string }) {
     afxDone.current = end;
     setAfx({ id, seat, where: geom(seat).where, fx, mul });
     // 安全装置: 再生が止まっても必ず先へ進む
-    setTimeout(end, playMs(fx, mul, AFX_CALL_MAX) + 400);
+    setTimeout(end, playMs(fx, mul, afxCallMax()) + 400);
   });
   const popup = (seat: number, text: string, kind: string, mul: number) => {
     const id = Math.random();
@@ -313,7 +313,7 @@ export function GameScreen(p: { matchId: string }) {
           {st.players.map((_: any, s: number) => zone(s))}
         </div>
         {st.players.map((_: any, s: number) => portrait(s))}
-        {afx && <ActionFxPlayer key={afx.id} fx={afx.fx} mode="seat" pos={afx.where} mul={afx.mul} maxMs={AFX_CALL_MAX} name={stRef.current?.players?.[afx.seat]?.name} onDone={() => afxDone.current?.()} />}
+        {afx && <ActionFxPlayer key={afx.id} fx={afx.fx} mode="seat" pos={afx.where} mul={afx.mul} maxMs={afxCallMax()} name={stRef.current?.players?.[afx.seat]?.name} onDone={() => afxDone.current?.()} />}
         {pops.map((x) => <div class={`call-pop ${posName(x.seat)} k-${x.kind}`} key={x.id} role="status">{x.text}</div>)}
         <div class="hud-l">
           <div class="row" style={{ gap: 2 }}>{Array.from({ length: 5 }, (_, i) => (i < v.doraIndicators.length ? <Tile kind={v.doraIndicators[i]} /> : <Tile back />))}</div>
@@ -418,7 +418,8 @@ export function MeldView(p: { m: any; size?: 'sm' | 'xs'; players: number; seat?
 }
 
 /** 鳴き演出の最大再生時間（対局テンポ維持） */
-const AFX_CALL_MAX = 1500;
+const AFX_CALL_MAX_DEFAULT = 1500;
+const afxCallMax = () => Number(catalog.value?.config?.fx?.afxCallMaxMs) || AFX_CALL_MAX_DEFAULT;
 
 const LIMIT_RANK: Record<string, number> = { '満貫': 1, '跳満': 2, '倍満': 3, '三倍満': 4, '数え役満': 5, '役満': 5 };
 

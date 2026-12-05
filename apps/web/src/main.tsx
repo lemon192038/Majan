@@ -12,7 +12,8 @@ import { ActionFxScreen } from './screens/ActionFx';
 import { Social, ProfileScreen } from './screens/Social';
 import { History, Replay, Stats, Ranking } from './screens/Records';
 import { Missions } from './screens/Missions';
-import { Settings, Help, Terms, Privacy, News, Events, Admin } from './screens/Misc';
+import { Settings, Help, Terms, Privacy, News, Events } from './screens/Misc';
+import { AdminConsole } from './admin/AdminConsole';
 import { Learn } from './screens/Learn';
 
 import { route, go } from './nav';
@@ -33,6 +34,8 @@ function Shell() {
     if (m.t === 'notification') { showToast(m.type === 'message' ? `${m.payload.name}さんからメッセージ` : m.type === 'friend_request' ? `${m.payload.name}さんからフレンド申請` : m.type === 'room_invite' ? `${m.payload.name}さんから友人戦の招待` : '新しい通知'); void refreshMe(); }
   }), []);
   if (parts[0] === 'game') return <GameScreen matchId={parts[1]} />;
+  // 管理コンソールは一般画面と別レイアウト（権限はサーバーが検証）
+  if (parts[0] === 'admin') return <AdminConsole section={parts[1]} id={parts[2]} />;
   let page;
   switch (parts[0]) {
     case 'home': page = <Home />; break;
@@ -55,7 +58,6 @@ function Shell() {
     case 'help': page = <Help />; break;
     case 'terms': page = <Terms />; break;
     case 'privacy': page = <Privacy />; break;
-    case 'admin': page = <Admin />; break;
     default: page = <Home />;
   }
   const tabRoot = '/' + (parts[0] ?? 'home');
@@ -80,7 +82,7 @@ function Shell() {
           <div class="side" onClick={(e) => e.stopPropagation()}>
             <div class="logo" style={{ padding: 12 }}>MAHJONG CHRONICLE</div>
             {MENU.map(([t, l]) => <button class={r === t ? 'on' : ''} onClick={() => { setSide(false); go(t); }}>{l}</button>)}
-            {m?.account.role === 'admin' && <button onClick={() => { setSide(false); go('/admin'); }}>運営管理</button>}
+            {m?.staff && <button class="adm-link" onClick={() => { setSide(false); go('/admin'); }}>🛡 管理コンソール</button>}
           </div>
         </div>
       )}

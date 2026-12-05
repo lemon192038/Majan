@@ -9,7 +9,6 @@ export interface Env {
   DATABASE_URL?: string;
   /** Cloudflare Hyperdrive（Supabase への接続プール。あれば最優先） */
   HYPERDRIVE?: Hyperdrive;
-  ADMIN_NAMES?: string;
   /** DB 接続プール上限（既定 5） */
   DB_POOL_MAX?: string;
 }
@@ -40,14 +39,13 @@ export class Hub extends DurableObject<Env> {
   private getCore(): Promise<Core> {
     if (!this.core) {
       if (!this.env.HYPERDRIVE && !this.env.DATABASE_URL) throw new Error('DATABASE_URL is not configured');
-      const adminNames = (this.env.ADMIN_NAMES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
       // DATABASE_URL は `|` 区切りで複数候補を指定可（Supabase プーラーのホスト違いに対応）。最初に接続できたものを使う
       const urls = [this.env.HYPERDRIVE?.connectionString, ...(this.env.DATABASE_URL ?? '').split('|')].map((s) => (s ?? '').trim()).filter(Boolean);
       const max = Number(this.env.DB_POOL_MAX ?? 5) || 5;
       this.core = (async () => {
         let last: unknown;
         for (const url of urls) {
-          try { return createCore({ db: await openPostgres(url, { max }), adminNames }); } catch (e) { last = e; console.error('db candidate failed', (e as Error).message); }
+          try { return createCore({ db: await openPostgres(url, { max }) }); } catch (e) { last = e; console.error('db candidate failed', (e as Error).message); }
         }
         throw last;
       })();

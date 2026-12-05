@@ -46,7 +46,13 @@ export async function refreshMe() {
   if (!token.value) return;
   try { me.value = await api('/api/me'); } catch { /* 401 時は token が消える */ }
 }
-export async function loadCatalog() { if (!catalog.value) catalog.value = await api('/api/catalog'); }
+export async function loadCatalog() {
+  if (catalog.value) return;
+  catalog.value = await api('/api/catalog');
+  // 管理画面の既定値: 利用者が自分で設定していない項目だけ反映
+  const fx = catalog.value?.config?.fx;
+  if (fx && !('afxOn' in JSON.parse(localStorage.getItem('mc_settings') ?? '{}'))) settings.value = { ...settings.value, afxOn: !!fx.afxDefaultOn };
+}
 
 export const charById = (id: string) => catalog.value?.characters.find((c: any) => c.id === id);
 export const costumeById = (id: string) => catalog.value?.costumes.find((c: any) => c.id === id);
