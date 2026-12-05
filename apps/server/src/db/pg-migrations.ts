@@ -222,4 +222,17 @@ ALTER TABLE gacha_history ADD COLUMN IF NOT EXISTS cost BIGINT NOT NULL DEFAULT 
 CREATE UNIQUE INDEX IF NOT EXISTS gacha_history_idem ON gacha_history(account_id, idem_key) WHERE idem_key IS NOT NULL;
 `,
   },
+  {
+    id: 4,
+    name: 'grant_cc_1000000_existing_accounts_20261205',
+    // 運営指示: 既存の全アカウントへ 1,000,000 CC を付与（台帳に記帳。冪等キーで二重付与しない）
+    sql: `
+INSERT INTO currency_ledger (account_id, currency, amount, balance_after, transaction_type, reference_id, idempotency_key, created_at)
+SELECT a.id, 'CC', 1000000,
+  COALESCE((SELECT SUM(l.amount) FROM currency_ledger l WHERE l.account_id = a.id AND l.currency = 'CC'), 0) + 1000000,
+  'admin_grant', 'all_accounts_1000000', 'admin_grant:1000000:2026-12-05', (extract(epoch from now()) * 1000)::bigint
+FROM accounts a
+ON CONFLICT (account_id, idempotency_key) DO NOTHING;
+`,
+  },
 ];
