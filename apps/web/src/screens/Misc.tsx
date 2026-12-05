@@ -13,6 +13,7 @@ export function Settings() {
         {row('文字サイズ', <Seg value={s.fontScale} options={[[0.9, '小'], [1, '標準'], [1.15, '大'], [1.3, '特大']]} onChange={(v) => saveSettings({ fontScale: v })} />)}
         {row('演出を減らす', toggle('reduceMotion'))}
         {row('スタンプを表示', toggle('showStamps'))}
+        {row('募集演出の品質', <Seg value={s.gachaQuality} options={[['auto', '自動'], ['low', '低'], ['mid', '中'], ['high', '高']]} onChange={(v) => saveSettings({ gachaQuality: v })} />)}
       </div>
       <div class="panel"><h2>操作</h2>
         {row('打牌操作', <Seg value={s.tapToDiscard} options={[['double', 'タップ2回（誤操作防止）'], ['single', 'タップ1回']]} onChange={(v) => saveSettings({ tapToDiscard: v })} />)}
@@ -23,7 +24,7 @@ export function Settings() {
       <div class="panel"><h2>サウンド</h2>
         {row(`効果音 ${Math.round(s.volume * 100)}%`, <input type="range" min={0} max={1} step={0.05} value={s.volume} onInput={(e) => saveSettings({ volume: Number((e.target as HTMLInputElement).value) })} />)}
         {row(`ボイス ${Math.round(s.voice * 100)}%`, <input type="range" min={0} max={1} step={0.05} value={s.voice} onInput={(e) => saveSettings({ voice: Number((e.target as HTMLInputElement).value) })} />)}
-        <p class="muted">ボイス素材は準備中です。iPad では最初のタップ後に音が有効になります。</p>
+        <p class="muted">ボイスは端末の音声合成で再生します（募集演出のキャラクターボイス）。iPad では最初のタップ後に音が有効になります。</p>
       </div>
       <div class="row"><button class="btn small" onClick={() => go('/help')}>ヘルプ</button><button class="btn small" onClick={() => go('/terms')}>利用規約</button><button class="btn small" onClick={() => go('/privacy')}>プライバシー</button></div>
     </div>

@@ -117,6 +117,20 @@ describe('経済', () => {
     const r2 = await api('/api/gacha/pull', { token: poor.token, body: { bannerId: 'standard', count: 10 } });
     expect(r2.status).toBe(400);
     expect(r2.data.error.message).toBe('所持CCが不足しています。');
+    // 通信切断後の再送（同じキー）は同じ結果を返し、二重課金しない
+    const rk = await user('rekey');
+    const k1 = await api('/api/gacha/pull', { token: rk.token, body: { bannerId: 'standard', count: 1, idempotencyKey: 'pull-1' } });
+    const k2 = await api('/api/gacha/pull', { token: rk.token, body: { bannerId: 'standard', count: 1, idempotencyKey: 'pull-1' } });
+    expect(k2.status).toBe(200);
+    expect(k2.data.recovered).toBe(true);
+    expect(k2.data.results).toEqual(k1.data.results);
+    expect(k2.data.cc).toBe(k1.data.cc);
+    const f1 = await api('/api/gacha/pull', { token: rk.token, body: { bannerId: 'standard', count: 1, free: true, idempotencyKey: 'free-1' } });
+    const f2 = await api('/api/gacha/pull', { token: rk.token, body: { bannerId: 'standard', count: 1, free: true, idempotencyKey: 'free-1' } });
+    expect(f1.status).toBe(200);
+    expect(f2.data.results).toEqual(f1.data.results);
+    expect((await api('/api/gacha/pull', { token: rk.token, body: { bannerId: 'standard', count: 1, free: true, idempotencyKey: 'free-2' } })).status).toBe(409);
+    expect(await verifyLedger(db, rk.account.id)).toBe(true);
   });
   it('実際の排出率が表示確率と一致（統計検定の簡易版）', async () => {
     const db = app.db;

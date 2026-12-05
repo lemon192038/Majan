@@ -2,6 +2,10 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, call, catalog, newKey, refreshMe, settings, sfx, showToast } from '../api';
 import { Chara, Modal, Seg } from '../components/ui';
 import { useInventory } from './Collection';
+import { GachaController } from '../gacha/GachaController';
+import { GachaResultManager } from '../gacha/GachaResultManager';
+import { GachaAudioManager } from '../gacha/GachaAudioManager';
+import type { PullRequest } from '../gacha/types';
 
 const RAR_ORDER = ['LR', 'UR', 'SSR', 'SR', 'R', 'N'];
 
@@ -11,19 +15,22 @@ export function Shop() {
   const { inv, owns, reload } = useInventory();
   const [state, setState] = useState<any>(null);
   const [rates, setRates] = useState<any>(null);
-  const [results, setResults] = useState<any[] | null>(null);
+  const [gacha, setGacha] = useState<PullRequest | null>(null);
+  const [pending, setPending] = useState(() => GachaResultManager.pending());
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{ label: string; run: () => void } | null>(null);
   const loadState = () => call(api('/api/gacha/state')).then((s) => s && setState(s));
   useEffect(() => { void loadState(); }, []);
   if (!inv || !state) return <div class="page">読み込み中…</div>;
 
-  const pull = async (bannerId: string, count: 1 | 10, free = false) => {
+  // 募集: 演出コントローラーを開く（抽選はサーバーで確定。演出は結果に従うだけ）
+  const pull = (bannerId: string, count: 1 | 10, free = false) => {
+    if (busy || gacha) return;
+    GachaAudioManager.unlock();
     setBusy(true);
-    const r = await call(api('/api/gacha/pull', { bannerId, count, free, idempotencyKey: newKey() }));
-    setBusy(false);
-    if (r) { setResults(r.results); sfx('win'); void refreshMe(); void reload(); void loadState(); }
+    setGacha({ bannerId, count, free, key: newKey() });
   };
+  const resume = () => { if (!pending || gacha) return; GachaAudioManager.unlock(); setBusy(true); setGacha({ bannerId: pending.bannerId, count: pending.count, free: pending.free, key: pending.key }); };
   const buy = (type: string, id: string, price: number, name: string) => setConfirm({
     label: `${name} を ${price.toLocaleString()} CC で購入しますか？`,
     run: async () => { if (await call(api('/api/shop/buy', { itemType: type, itemId: id, idempotencyKey: newKey() }))) { showToast('購入しました'); void refreshMe(); void reload(); } },
@@ -37,6 +44,7 @@ export function Shop() {
         <span class="spacer" /><span class="cc">交換P {inv.ep.toLocaleString()}</span>
       </div>
       <p class="muted">CC（クロニクルコイン）はプレイで獲得する唯一の通貨です。現金での購入・換金・譲渡はできません。</p>
+      {tab === 'gacha' && pending && !gacha && <div class="panel g-pending"><b>受け取っていない募集結果があります</b><p class="muted">通信の切断などで表示できなかった募集です。結果はサーバーで保護されています。</p><button class="btn primary" onClick={resume}>結果を表示</button></div>}
       {tab === 'gacha' && cat.banners.map((b: any) => {
         const pool = state.pools.find((p: any) => p.pool === b.pool) ?? { since_lr: 0, since_ur: 0 };
         const freeUsed = state.freeUsed.includes(b.id);
@@ -87,16 +95,9 @@ export function Shop() {
         <table class="stats">{rates.items.map((it: any) => <tr><td class={`rar ${it.rarity}`}>{it.rarity}</td><td>{nameOf(rates, it.itemId)}</td><td>{it.rate.toFixed(3)}%</td><td class="muted">{it.guaranteedRate ? `確定枠 ${it.guaranteedRate.toFixed(3)}%` : ''}</td></tr>)}</table>
         <p class="muted">天井到達時はUR以上（UR:LR = 通常枠の比率）またはLRが確定します。表示確率はサーバーの抽選設定と同一です。</p>
       </Modal>}
-      {results && <Modal title="募集結果" onClose={() => setResults(null)}>
-        <div class="grid">{results.map((r, i) => {
-          const b = cat.banners.find((x: any) => x.kind === (cat.characters.some((c: any) => c.id === r.itemId) ? 'character' : 'costume'));
-          const charId = b.kind === 'character' ? r.itemId : cat.costumes.find((c: any) => c.id === r.itemId)?.characterId;
-          return <div style={{ animation: settings.value.reduceMotion ? undefined : `pop .3s ${i * 0.08}s both` }}>
-            <Chara id={charId} costumeId={b.kind === 'costume' ? r.itemId : undefined} h={130} />
-            <div class="row" style={{ fontSize: 12 }}><span class={`rar ${r.rarity}`}>{r.rarity}</span>{r.isNew ? <span class="chip ok">NEW</span> : <span class="muted">+{r.points}P</span>}</div>
-          </div>;
-        })}</div>
-      </Modal>}
+      {gacha && <GachaController req={gacha} cat={cat}
+        onSettled={() => { void refreshMe(); void reload(); void loadState(); }}
+        onClose={() => { setGacha(null); setBusy(false); setPending(GachaResultManager.pending()); }} />}
     </div>
   );
 }

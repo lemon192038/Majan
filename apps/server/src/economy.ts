@@ -84,12 +84,17 @@ const atLeastUR = (r: Rarity) => r === 'UR' || r === 'LR';
 
 export interface PullResult { itemId: string; rarity: Rarity; isNew: boolean; points: number; slot: 'normal' | 'guaranteed' | 'pity' }
 
-export async function gachaPull(db: DB, accountId: number, bannerId: string, count: 1 | 10, opts: { free?: boolean; key?: string; rand?: (n: number) => number } = {}): Promise<{ results: PullResult[]; cost: number }> {
+export async function gachaPull(db: DB, accountId: number, bannerId: string, count: 1 | 10, opts: { free?: boolean; key?: string; rand?: (n: number) => number } = {}): Promise<{ results: PullResult[]; cost: number; bannerId: string; recovered?: boolean }> {
   const b = BANNERS.find((x) => x.id === bannerId);
   if (!b) throw err(404, 'not_found', MSG.notFound);
   if (count !== 1 && count !== 10) throw err(400, 'invalid', MSG.invalid);
   const rand = opts.rand ?? randomInt;
   return tx(db, async () => {
+    // 通信切断後の再送: 同じキーなら確定済みの結果をそのまま返す（再抽選・再課金しない）
+    if (opts.key) {
+      const prev = await db.prepare('SELECT banner_id, result_items, cost FROM gacha_history WHERE account_id = ? AND idem_key = ?').get(accountId, opts.key) as { banner_id: string; result_items: string; cost: number } | undefined;
+      if (prev) return { results: JSON.parse(prev.result_items) as PullResult[], cost: Number(prev.cost), bannerId: prev.banner_id, recovered: true };
+    }
     let cost = count === 10 ? b.costTen : b.costSingle;
     if (opts.free) {
       if (!b.freeDaily || count !== 1) throw err(400, 'invalid', MSG.invalid);
@@ -130,8 +135,8 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
     }
     await db.prepare('INSERT INTO gacha_state (account_id, pool, since_lr, since_ur, total) VALUES (?,?,?,?,?) ON CONFLICT(account_id, pool) DO UPDATE SET since_lr=excluded.since_lr, since_ur=excluded.since_ur, total=excluded.total')
       .run(accountId, b.pool, st.since_lr, st.since_ur, st.total);
-    await db.prepare('INSERT INTO gacha_history (account_id, banner_id, result_items, pull_count, created_at) VALUES (?,?,?,?,?)').run(accountId, b.id, JSON.stringify(results), count, Date.now());
-    return { results, cost };
+    await db.prepare('INSERT INTO gacha_history (account_id, banner_id, result_items, pull_count, created_at, idem_key, cost) VALUES (?,?,?,?,?,?,?)').run(accountId, b.id, JSON.stringify(results), count, Date.now(), opts.key ?? null, cost);
+    return { results, cost, bannerId: b.id };
   });
 }
 

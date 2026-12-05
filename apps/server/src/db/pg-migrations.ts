@@ -213,4 +213,13 @@ INSERT INTO inventory (account_id, item_type, item_id, acquired_at, source)
 UPDATE profiles SET table_id = 'table_blue' WHERE table_id = 'table_green' OR table_id IS NULL;
 `,
   },
+  {
+    id: 3,
+    name: 'gacha_idempotent_results',
+    sql: `
+ALTER TABLE gacha_history ADD COLUMN IF NOT EXISTS idem_key TEXT;
+ALTER TABLE gacha_history ADD COLUMN IF NOT EXISTS cost BIGINT NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS gacha_history_idem ON gacha_history(account_id, idem_key) WHERE idem_key IS NOT NULL;
+`,
+  },
 ];

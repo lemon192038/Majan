@@ -94,8 +94,8 @@ export function watchMatch(id: string | null) {
 }
 
 // ---------------- 設定 ----------------
-export interface Settings { fontScale: number; reduceMotion: boolean; confirmRiichi: boolean; tapToDiscard: 'double' | 'single'; assist: 'always' | 'needed' | 'riichi' | 'off'; showStamps: boolean; volume: number; voice: number }
-const DEFAULT_SETTINGS: Settings = { fontScale: 1, reduceMotion: false, confirmRiichi: true, tapToDiscard: 'double', assist: 'needed', showStamps: true, volume: 0.6, voice: 0.6 };
+export interface Settings { fontScale: number; reduceMotion: boolean; confirmRiichi: boolean; tapToDiscard: 'double' | 'single'; assist: 'always' | 'needed' | 'riichi' | 'off'; showStamps: boolean; volume: number; voice: number; gachaQuality: 'auto' | 'low' | 'mid' | 'high' }
+const DEFAULT_SETTINGS: Settings = { fontScale: 1, reduceMotion: false, confirmRiichi: true, tapToDiscard: 'double', assist: 'needed', showStamps: true, volume: 0.6, voice: 0.6, gachaQuality: 'auto' };
 export const settings = signal<Settings>({ ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem('mc_settings') ?? '{}') });
 export function saveSettings(s: Partial<Settings>) {
   settings.value = { ...settings.value, ...s };

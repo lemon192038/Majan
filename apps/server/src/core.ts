@@ -94,8 +94,8 @@ export function createCore(opts: CoreOptions) {
 
   // ---- 経済 ----
   route('POST', '/api/gacha/pull', true, async (c) => {
-    const r = await eco.gachaPull(db, need(c).id, str(c.body.bannerId, 'バナー'), c.body.count === 10 ? 10 : 1, { free: c.body.free === true, key: typeof c.body.idempotencyKey === 'string' ? c.body.idempotencyKey : undefined });
-    return { ...r, cc: await eco.balance(db, need(c).id), ep: await eco.balance(db, need(c).id, 'EP') };
+    const r = await eco.gachaPull(db, need(c).id, str(c.body.bannerId, 'バナー'), c.body.count === 10 ? 10 : 1, { free: c.body.free === true, key: typeof c.body.idempotencyKey === 'string' && c.body.idempotencyKey.length <= 100 ? c.body.idempotencyKey : undefined });
+    return { ...r, ...(await eco.balances(db, need(c).id)) };
   });
   route('GET', '/api/gacha/state', true, async (c) => await eco.gachaState(db, need(c).id));
   route('POST', '/api/shop/buy', true, async (c) => await eco.shopBuy(db, need(c).id, str(c.body.itemType), str(c.body.itemId), typeof c.body.idempotencyKey === 'string' ? c.body.idempotencyKey : undefined));
