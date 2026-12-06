@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { countsOf, kindOf, waits, shanten } from '@mc/engine';
+import { AssistAdvice, assist } from '@mc/ai';
 import { api, call, catalog, me, onWs, settings, sfx, showToast, watchMatch, wsSend, wsStatus, refreshMe, saveSettings } from '../api';
 import { go } from '../nav';
 import { Chara, CharaArt, Modal, Seg, Tile, tileName, isRedTile } from '../components/ui';
@@ -38,6 +39,8 @@ export function GameScreen(p: { matchId: string }) {
   const offset = useRef(0);
   const touchY = useRef<{ y: number; t: number } | null>(null);
   const sent = useRef(-1);
+  const [assistOpen, setAssistOpen] = useState(false);
+  const assistCache = useRef<{ key: string; adv: AssistAdvice | null } | null>(null);
   // ---- 演出（サーバー確定の公開イベントを順に再生。盤面の正は常に state） ----
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [pops, setPops] = useState<{ id: number; seat: number; text: string; kind: string }[]>([]);
@@ -242,6 +245,14 @@ export function GameScreen(p: { matchId: string }) {
       for (const t of hand) { const c = counts.slice(); c[kindOf(t)]--; if (shanten(c, me_.melds.length) === 0) tenpaiDiscards.add(kindOf(t)); }
     }
   }
+  // アシストボタン（自分の手牌・公開情報のみ。段位戦では無効）
+  const assistOk = isPlayer && settings.value.assistButton && !limitedAssist && !st.finished;
+  let adv: AssistAdvice | null = null;
+  if (assistOk && assistOpen) {
+    const key = `${st.decisionId}:${v.turn}:${v.phase}:${hand.join(',')}:${legal.length}`;
+    if (assistCache.current?.key !== key) { try { assistCache.current = { key, adv: assist(v, self, st.rules) }; } catch { assistCache.current = { key, adv: null }; } }
+    adv = assistCache.current.adv;
+  }
   const selWaits = sel !== null && !limitedAssist && assistMode !== 'off' ? (() => { const r = hand.filter((x) => x !== sel); const ws = waits(countsOf(r.map(kindOf)), me_.melds.length, allowed); return ws.map((k) => ({ k, left: Math.max(0, 4 - visible[k] + (kindOf(sel) === k ? 1 : 0)) })); })() : null;
 
   // ---- 操作ボタン ----
@@ -333,8 +344,9 @@ export function GameScreen(p: { matchId: string }) {
         </div>
         <div class="g-float">
           {secs !== null && <span class={`countdown ${secs <= 5 ? 'low' : ''}`} aria-label={`残り${secs}秒`}>{secs}</span>}
-          <div class="actions">{buttons}</div>
+          <div class="actions">{buttons}{assistOk && <button class={`act assist-btn ${assistOpen ? 'on' : ''}`} aria-pressed={assistOpen} onClick={() => setAssistOpen(!assistOpen)}>💡 アシスト</button>}</div>
         </div>
+        {adv && <AssistPanel adv={adv} players={players} onClose={() => setAssistOpen(false)} />}
         <div class="portrait-warn">横画面でのプレイを推奨します</div>
       </div>
       <div class="g-self" style={{ '--tile-w': `${handW}px`, '--hand-w': `${handW}px` } as any}>
@@ -344,7 +356,7 @@ export function GameScreen(p: { matchId: string }) {
               onClick={() => onTileTap(t)}
               onTouchStart={(e) => { touchY.current = { y: e.touches[0].clientY, t }; }}
               onTouchEnd={(e) => { const s = touchY.current; touchY.current = null; if (s && s.t === t && s.y - e.changedTouches[0].clientY > 40) { e.preventDefault(); tryDiscard(t); } }}>
-              <Tile id={t} sel={sel === t} hint={tenpaiDiscards.has(kindOf(t)) && canDiscard(t)} dim={legal.some((a) => a.type === 'discard') && !canDiscard(t)} aka={st.rules.aka} players={players} />
+              <Tile id={t} sel={sel === t} hint={tenpaiDiscards.has(kindOf(t)) && canDiscard(t)} dim={legal.some((a) => a.type === 'discard') && !canDiscard(t)} aka={st.rules.aka} players={players} cls={adv?.tile === t ? 'assist-pick' : ''} />
             </button>
           )) : <span class="muted">観戦中</span>}
           {me_.melds.length > 0 && <span class="self-melds">{me_.melds.map((m: any, mi: number) => <MeldView m={m} players={players} seat={self} n={n} mkey={`m:${self}:${mi}`} pending={pending.has(`m:${self}:${mi}`)} />)}</span>}
@@ -585,6 +597,27 @@ function FinalResult(p: { st: any; rewards: any; analysis: any }) {
               <button class="btn small" onClick={async () => { if (await call(api('/api/friends/request', { publicId: pl.publicId }))) showToast('フレンド申請を送りました'); }}>フレンド申請</button></span>
           ) : null)}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** アシストの解説パネル（推奨打牌・理由・目標役） */
+function AssistPanel(p: { adv: AssistAdvice; players: number; onClose: () => void }) {
+  const a = p.adv;
+  return (
+    <div class="assist-panel" role="dialog" aria-label="アシスト">
+      <div class="ap-head">
+        <b>💡 {a.tile !== undefined && <Tile id={a.tile} size="sm" players={p.players} />} {a.headline}</b>
+        <button class="btn small" onClick={p.onClose} aria-label="閉じる">✕</button>
+      </div>
+      <div class="ap-body">
+        {a.reasons.length > 0 && <section><h4>なぜ？</h4><ul>{a.reasons.map((r) => <li>{r}</li>)}</ul></section>}
+        {a.waits && a.waits.length > 0 && <section class="ap-waits">待ち: {a.waits.map((w) => <span><Tile kind={w.kind} size="xs" />残{w.left}</span>)}</section>}
+        {a.alternatives.length > 0 && <section><h4>他の候補</h4><ul class="ap-alt">{a.alternatives.map((o) => <li><Tile id={o.tile} size="xs" players={p.players} /> {o.text}</li>)}</ul></section>}
+        {a.goals.length > 0 && <section><h4>目指す役</h4>{a.goals.map((g, i) => <div class="ap-goal"><b>{i === 0 ? '◎' : '○'} {g.name}</b><p>{g.reasons.join(' ')}</p></div>)}</section>}
+        {a.caution && <p class="ap-caution">⚠ {a.caution}</p>}
+        <p class="muted ap-note">自分の手牌と公開情報だけから計算した助言です。最終判断はあなた次第！</p>
       </div>
     </div>
   );

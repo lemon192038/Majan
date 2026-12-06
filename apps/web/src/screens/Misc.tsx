@@ -6,7 +6,7 @@ import { Seg, fmtDate } from '../components/ui';
 export function Settings() {
   const s = settings.value;
   const row = (label: string, ctl: any) => <div class="row" style={{ padding: '8px 0', borderBottom: '1px solid #2a2f6a' }}><span style={{ flex: 1 }}>{label}</span>{ctl}</div>;
-  const toggle = (k: 'reduceMotion' | 'confirmRiichi' | 'showStamps') => <Seg value={s[k] ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ [k]: v === 1 })} />;
+  const toggle = (k: 'reduceMotion' | 'confirmRiichi' | 'showStamps' | 'assistButton') => <Seg value={s[k] ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ [k]: v === 1 })} />;
   return (
     <div class="page">
       <div class="panel"><h2>表示</h2>
@@ -29,7 +29,8 @@ export function Settings() {
         {row('打牌操作', <Seg value={s.tapToDiscard} options={[['double', 'タップ2回（誤操作防止）'], ['single', 'タップ1回']]} onChange={(v) => saveSettings({ tapToDiscard: v })} />)}
         {row('リーチ確認', toggle('confirmRiichi'))}
         {row('補助表示（待ち・有効牌）', <Seg value={s.assist} options={[['always', '常に'], ['needed', '必要時'], ['riichi', 'リーチ時'], ['off', 'OFF']]} onChange={(v) => saveSettings({ assist: v })} />)}
-        <p class="muted">上方向へのスワイプでも打牌できます。補助表示は自分の手牌と公開情報のみから計算します。</p>
+        {row('アシストボタン（何を切るか・目指す役を理由付きで解説）', toggle('assistButton'))}
+        <p class="muted">上方向へのスワイプでも打牌できます。補助表示・アシストは自分の手牌と公開情報のみから計算します。アシストは公平性のため段位戦では使えません（CPU戦・友人戦で利用できます）。</p>
       </div>
       <div class="panel"><h2>サウンド</h2>
         {row(`効果音 ${Math.round(s.volume * 100)}%`, <input type="range" min={0} max={1} step={0.05} value={s.volume} onInput={(e) => saveSettings({ volume: Number((e.target as HTMLInputElement).value) })} />)}

@@ -760,3 +760,22 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 @media (max-width: 760px) { .adm { grid-template-columns: minmax(0, 1fr); } .adm-fx, .adm-grid2 { grid-template-columns: minmax(0, 1fr); } }
 .adm-form label:has(.adm-json), .adm-form .full { grid-column: 1 / -1; }
 .adm-form label:has(.adm-json) { display: grid; }
+
+/* ===== 対局アシスト ===== */
+.act.assist-btn { background: linear-gradient(180deg, #3a7bd5, #2a4fa0); border-color: #7fb2ff; }
+.act.assist-btn.on { box-shadow: 0 0 0 3px rgba(127,178,255,.6); }
+.assist-panel { position: absolute; right: 10px; top: 56px; z-index: 30; width: min(380px, calc(100% - 20px)); max-height: calc(100% - 140px); display: flex; flex-direction: column;
+  background: rgba(12, 16, 48, .95); border: 1px solid #7fb2ff; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.5); color: var(--text); font-size: .9em; }
+.ap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(127,178,255,.3); }
+.ap-head b { display: flex; align-items: center; gap: 6px; font-size: 1.05em; color: #ffe08a; }
+.ap-head .tile { --tile-w: 26px; }
+.ap-body { overflow-y: auto; padding: 8px 12px 10px; -webkit-overflow-scrolling: touch; }
+.ap-body h4 { margin: 8px 0 4px; font-size: .85em; color: #9fc3ff; }
+.ap-body ul { margin: 0; padding-left: 18px; } .ap-body li { margin: 3px 0; line-height: 1.45; }
+.ap-alt { list-style: none; padding-left: 0 !important; } .ap-alt li { display: flex; align-items: center; gap: 6px; }
+.ap-body .tile.xs, .ap-waits .tile { --tile-w: 20px; }
+.ap-waits { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; } .ap-waits span { display: inline-flex; align-items: center; gap: 2px; }
+.ap-goal { background: rgba(255,255,255,.06); border-radius: 8px; padding: 6px 8px; margin: 4px 0; } .ap-goal b { color: #ffd479; } .ap-goal p { margin: 3px 0 0; line-height: 1.45; }
+.ap-caution { color: #ffb3bc; margin: 8px 0 0; } .ap-note { font-size: .8em; margin: 8px 0 0; }
+.tile.assist-pick { outline: 3px solid #7fb2ff; outline-offset: 1px; box-shadow: 0 0 14px #7fb2ff; transform: translateY(-6px); }
+@media (max-width: 760px), (max-height: 500px) { .assist-panel { top: 44px; right: 6px; max-height: calc(100% - 110px); font-size: .82em; } }
