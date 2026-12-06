@@ -101,7 +101,7 @@ export function validateBanners(list: RuntimeBanner[]) {
   }
 }
 
-const PARTS = new Set(['rings', 'rays', 'glyph', 'slash', 'pillar', 'crack', 'portal', 'orb', 'grid', 'waves', 'shards', 'circle', 'bands', 'lightning', 'meteor', 'clock', 'gear', 'curtain', 'iris', 'eclipse', 'flash', 'mirror', 'hexes', 'pulse']);
+const PARTS = new Set(['rings', 'rays', 'glyph', 'slash', 'pillar', 'crack', 'portal', 'orb', 'grid', 'waves', 'shards', 'circle', 'bands', 'lightning', 'meteor', 'clock', 'gear', 'curtain', 'iris', 'eclipse', 'flash', 'mirror', 'hexes', 'pulse', 'wall', 'giant', 'smoke']);
 export function validateFx(list: RuntimeFx[]) {
   if (!Array.isArray(list)) fail('演出一覧が不正です');
   const ids = new Set<string>();

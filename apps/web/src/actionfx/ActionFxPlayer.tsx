@@ -124,6 +124,22 @@ function Part(p: { pt: FxPart; k: number }) {
       <div class={cls} style={st}>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M50 50 L14 10 M50 50 L86 16 M50 50 L94 60 M50 50 L68 94 M50 50 L24 88 M50 50 L6 52 M32 30 L20 36 M70 32 L82 40" /></svg>
       </div>);
+    case 'wall': return (
+      <div class={cls} style={st}>
+        <svg viewBox="0 0 400 100" preserveAspectRatio="none" aria-hidden="true">
+          <path class="wl" d="M0 100 V40 h16 v-10 h14 v10 h20 v-10 h14 v10 h20 v-10 h14 v10 h22 V18 h30 v22 h20 v-10 h14 v10 h20 v-10 h14 v10 h20 v-10 h14 v10 h24 V22 h30 v18 h18 v-10 h14 v10 h20 v-10 h14 v10 h16 V100 Z" />
+          {range(9).map((i) => <line x1="0" y1={52 + i * 6} x2="400" y2={52 + i * 6} />)}
+        </svg>
+      </div>);
+    case 'giant': return (
+      <div class={cls} style={st}>
+        <svg viewBox="0 0 200 160" aria-hidden="true">
+          <path class="gb" d="M14 160 C18 118 34 98 60 90 C66 72 70 52 84 40 C88 22 100 14 112 16 C128 18 136 32 134 48 C146 58 150 76 146 90 C170 98 184 120 188 160 Z" />
+          <path class="gc" d="M78 64 l10 6 M120 62 l-8 8 M70 104 l16 10 l-6 14 M138 108 l-12 12" />
+          <ellipse class="ge" cx="96" cy="44" rx="6" ry="3.2" /><ellipse class="ge" cx="120" cy="44" rx="6" ry="3.2" />
+        </svg>
+      </div>);
+    case 'smoke': return <div class={cls} style={st}>{range(Math.max(n, 6)).map((i) => <i style={{ '--i': i, '--n': Math.max(n, 6) } as any} />)}</div>;
     default: return <div class={cls} style={st} />;
   }
 }
