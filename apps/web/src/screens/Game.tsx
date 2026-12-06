@@ -378,6 +378,7 @@ export function GameScreen(p: { matchId: string }) {
       </Modal>}
       {gset && <Modal title="対局設定" onClose={() => setGset(false)}>
         <div class="row" style={{ marginBottom: 8 }}>打牌操作 <Seg value={settings.value.tapToDiscard} options={[['double', 'タップ2回'], ['single', 'タップ1回']]} onChange={(x) => saveSettings({ tapToDiscard: x })} /></div>
+        <div class="row" style={{ marginBottom: 8 }}>アシストボタン <Seg value={settings.value.assistButton ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => { saveSettings({ assistButton: x === 1 }); if (x === 1 && st.mode !== 'ranked') setAssistOpen(true); }} />{st.mode === 'ranked' && <span class="muted">（段位戦では使用不可）</span>}</div>
         <div class="row" style={{ marginBottom: 8 }}>補助表示 <Seg value={settings.value.assist} options={[['always', '常に'], ['needed', '必要時'], ['riichi', 'リーチ時'], ['off', 'OFF']]} onChange={(x) => saveSettings({ assist: x })} /></div>
         <div class="row" style={{ marginBottom: 8 }}>リーチ確認 <Seg value={settings.value.confirmRiichi ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ confirmRiichi: x === 1 })} /></div>
         <div class="row" style={{ marginBottom: 8 }}>スタンプ表示 <Seg value={settings.value.showStamps ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(x) => saveSettings({ showStamps: x === 1 })} /></div>
