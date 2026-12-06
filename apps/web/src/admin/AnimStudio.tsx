@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { showToast } from '../api';
 import { A, Panel, confirmOp } from './AdminConsole';
 import { AssetSlot } from './ContentStudio';
 import { AnimPlayer, assetUrl, type AnimDef, type AnimLayer } from '../anim/AnimPlayer';
+import { SNAP, dragClip, snapMs } from '../anim/timeline';
 
 /**
  * アニメーション制作（D-061 / Phase 2）: 基本情報の登録と、数値入力による表示設定、ゲーム内と同じプレイヤーでのプレビュー。
@@ -64,24 +65,107 @@ export function AnimationsAdmin() {
   );
 }
 
-/** 再生・一時停止・シークつきプレビュー */
-function PreviewBox(p: { a: AnimDef }) {
+/** 再生状態（プレビューとタイムラインで共有） */
+function usePlayer() {
   const [playing, setPlaying] = useState(true);
   const [sound, setSound] = useState(false);
   const [t, setT] = useState(0);
   const [seek, setSeek] = useState<{ t: number; k: number } | undefined>();
   const [loop, setLoop] = useState(true);
+  const seekTo = (v: number, play = false) => { setPlaying(play); setSeek({ t: v, k: Date.now() + Math.random() }); };
+  return { playing, setPlaying, sound, setSound, t, setT, seek, loop, setLoop, seekTo };
+}
+type Player = ReturnType<typeof usePlayer>;
+
+/** 再生・一時停止・シークつきプレビュー */
+function PreviewBox(p: { a: AnimDef; pl?: Player }) {
+  const own = usePlayer();
+  const pl = p.pl ?? own;
   return (
     <div class="an-preview">
-      <AnimPlayer anim={p.a} control={{ playing, seek }} loop={loop} sound={sound} onTime={setT} onDone={() => setPlaying(false)} class="an-stage" />
+      <AnimPlayer anim={p.a} control={{ playing: pl.playing, seek: pl.seek }} loop={pl.loop} sound={pl.sound} onTime={pl.setT} onDone={() => pl.setPlaying(false)} class="an-stage" />
       <div class="adm-row an-ctl">
-        <button class="adm-btn sm primary" onClick={() => setPlaying(!playing)} aria-label={playing ? '一時停止' : '再生'}>{playing ? '❚❚' : '▶'}</button>
-        <button class="adm-btn sm" onClick={() => { setSeek({ t: 0, k: Date.now() }); setPlaying(true); }}>⏮ 最初から</button>
-        <input type="range" min={0} max={p.a.dur} step={10} value={t} aria-label="再生位置" onInput={(e) => { setPlaying(false); setSeek({ t: Number((e.target as HTMLInputElement).value), k: Date.now() }); }} />
-        <span class="an-time">{(t / 1000).toFixed(2)} / {(p.a.dur / 1000).toFixed(2)}秒</span>
-        <label class="adm-chk"><input type="checkbox" checked={loop} onChange={(e) => setLoop((e.target as HTMLInputElement).checked)} />繰り返し</label>
-        <label class="adm-chk"><input type="checkbox" checked={sound} onChange={(e) => setSound((e.target as HTMLInputElement).checked)} />音を出す</label>
+        <button class="adm-btn sm primary" onClick={() => pl.setPlaying(!pl.playing)} aria-label={pl.playing ? '一時停止' : '再生'}>{pl.playing ? '❚❚' : '▶'}</button>
+        <button class="adm-btn sm" onClick={() => pl.seekTo(0, true)}>⏮ 最初から</button>
+        <input type="range" min={0} max={p.a.dur} step={10} value={pl.t} aria-label="再生位置" onInput={(e) => pl.seekTo(Number((e.target as HTMLInputElement).value))} />
+        <span class="an-time">{(pl.t / 1000).toFixed(2)} / {(p.a.dur / 1000).toFixed(2)}秒</span>
+        <label class="adm-chk"><input type="checkbox" checked={pl.loop} onChange={(e) => pl.setLoop((e.target as HTMLInputElement).checked)} />繰り返し</label>
+        <label class="adm-chk"><input type="checkbox" checked={pl.sound} onChange={(e) => pl.setSound((e.target as HTMLInputElement).checked)} />音を出す</label>
       </div>
+    </div>
+  );
+}
+
+/** タイムライン（トラック=素材、クリップ=表示範囲）。ドラッグで移動、両端で伸縮、目盛りで再生位置を指定 */
+function Timeline(p: { a: any; sel: string | null; t: number; onSel: (id: string) => void; onSeek: (t: number) => void; onBegin: () => void;
+  onDrag: (id: string, v: Pick<AnimLayer, 'start' | 'end'>) => void; onMove: (i: number, d: number) => void; onCopy: (id: string) => void; onRemove: (id: string) => void; onToggle: (id: string) => void }) {
+  const [zoom, setZoom] = useState(1);
+  const area = useRef<HTMLDivElement>(null);
+  const dur = p.a.dur;
+  const pct = (ms: number) => `${(ms / dur) * 100}%`;
+  const msAt = (clientX: number) => { const r = area.current!.getBoundingClientRect(); return Math.max(0, Math.min(dur, ((clientX - r.left) / r.width) * dur)); };
+  const grab = (e: PointerEvent, l: AnimLayer, mode: 'move' | 'l' | 'r') => {
+    e.stopPropagation(); e.preventDefault();
+    p.onSel(l.id); p.onBegin();
+    const el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId);
+    const x0 = e.clientX, w = area.current!.getBoundingClientRect().width, orig = { ...l };
+    const mv = (ev: PointerEvent) => p.onDrag(l.id, dragClip(orig, mode, ((ev.clientX - x0) / w) * dur, dur));
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  };
+  const scrub = (e: PointerEvent) => {
+    const el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId);
+    p.onSeek(snapMs(msAt(e.clientX)));
+    const mv = (ev: PointerEvent) => p.onSeek(snapMs(msAt(ev.clientX)));
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  };
+  const step = dur <= 3000 ? 250 : dur <= 8000 ? 500 : 1000;
+  const ticks = Array.from({ length: Math.floor(dur / step) + 1 }, (_, i) => i * step);
+  return (
+    <div class="tl">
+      <div class="adm-row tl-bar">
+        <span class="adm-muted">タイムライン（{SNAP}ms単位）</span>
+        <span class="adm-sp" />
+        <label>表示倍率<select value={zoom} onChange={(e) => setZoom(Number((e.target as HTMLSelectElement).value))}>{[1, 2, 4, 8].map((z) => <option value={z}>×{z}</option>)}</select></label>
+      </div>
+      <div class="tl-body">
+        <div class="tl-heads">
+          <div class="tl-rulerhead" />
+          {p.a.layers.map((l: AnimLayer, i: number) => (
+            <div class={`tl-head ${l.id === p.sel ? 'on' : ''} ${l.hidden ? 'off' : ''}`}>
+              <button class="tl-name" onClick={() => p.onSel(l.id)} title={l.name}>{TYPE_JA[l.type].slice(0, 2)} {l.name}</button>
+              <button class="tl-ib" aria-label="表示切替" onClick={() => p.onToggle(l.id)}>{l.hidden ? '🚫' : '👁'}</button>
+              <button class="tl-ib" aria-label="奥へ" disabled={i === 0} onClick={() => p.onMove(i, -1)}>↑</button>
+              <button class="tl-ib" aria-label="手前へ" disabled={i === p.a.layers.length - 1} onClick={() => p.onMove(i, 1)}>↓</button>
+              <button class="tl-ib" aria-label="コピー" onClick={() => p.onCopy(l.id)}>⧉</button>
+              <button class="tl-ib red" aria-label="削除" onClick={() => p.onRemove(l.id)}>✕</button>
+            </div>))}
+        </div>
+        <div class="tl-scroll">
+          <div class="tl-area" ref={area} style={{ width: `${zoom * 100}%` }}>
+            <div class="tl-ruler" onPointerDown={scrub} aria-label="再生位置">
+              {ticks.map((ms) => <i style={{ left: pct(ms) }} class={ms % 1000 === 0 ? 'major' : ''}>{ms % 1000 === 0 && <em>{ms / 1000}s</em>}</i>)}
+            </div>
+            {p.a.layers.map((l: AnimLayer) => (
+              <div class={`tl-track ${l.id === p.sel ? 'on' : ''}`} onPointerDown={(e) => { p.onSel(l.id); scrub(e as any); }}>
+                {l.type === 'sound' ? (
+                  <div class={`tl-clip snd ${l.hidden ? 'off' : ''}`} style={{ left: pct(l.start) }} onPointerDown={(e) => grab(e as any, l, 'move')} aria-label={`${l.name} ${l.start}ms`}>🔊</div>
+                ) : (
+                  <div class={`tl-clip t-${l.type} ${l.hidden ? 'off' : ''}`} style={{ left: pct(l.start), width: pct(l.end - l.start) }} onPointerDown={(e) => grab(e as any, l, 'move')} aria-label={`${l.name} ${l.start}〜${l.end}ms`}>
+                    <i class="tl-fade in" style={{ width: `${(l.fadeIn / Math.max(1, l.end - l.start)) * 100}%` }} />
+                    <i class="tl-fade out" style={{ width: `${(l.fadeOut / Math.max(1, l.end - l.start)) * 100}%` }} />
+                    <span>{l.name}</span>
+                    <b class="tl-h l" onPointerDown={(e) => grab(e as any, l, 'l')} aria-label="開始を調整" />
+                    <b class="tl-h r" onPointerDown={(e) => grab(e as any, l, 'r')} aria-label="終了を調整" />
+                  </div>
+                )}
+              </div>))}
+            <div class="tl-playhead" style={{ left: pct(p.t) }} />
+          </div>
+        </div>
+      </div>
+      {!p.a.layers.length && <p class="adm-muted">素材を追加するとここに表示されます。</p>}
     </div>
   );
 }
@@ -105,12 +189,25 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
   const [a, setA] = useState<any>({ ...EMPTY(), ...p.a, auto: { ...EMPTY().auto, ...p.a.auto } });
   const [sel, setSel] = useState<string | null>(a.layers[0]?.id ?? null);
   const [busy, setBusy] = useState(false);
-  const set = (k: string, v: unknown) => setA({ ...a, [k]: v });
-  const auto = (k: string, v: unknown) => setA({ ...a, auto: { ...a.auto, [k]: v } });
+  const pl = usePlayer();
+  // 元に戻す（スナップショット。数値入力の連続変更は0.8秒ごとにまとめる）
+  const hist = useRef<{ stack: any[]; last: number }>({ stack: [], last: 0 });
+  const snap = (force = true) => { const h = hist.current; const now = Date.now(); if (force || now - h.last > 800) { h.stack.push(a); if (h.stack.length > 50) h.stack.shift(); } h.last = now; };
+  const undo = () => { const prev = hist.current.stack.pop(); if (prev) { setA(prev); if (!prev.layers.some((l: AnimLayer) => l.id === sel)) setSel(prev.layers[0]?.id ?? null); } };
+  const edit = (next: any, force = false) => { snap(force); setA(next); };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); undo(); } };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  });
+  const set = (k: string, v: unknown, force = false) => edit({ ...a, [k]: v }, force);
+  const auto = (k: string, v: unknown) => edit({ ...a, auto: { ...a.auto, [k]: v } });
   const layer = a.layers.find((l: AnimLayer) => l.id === sel) as AnimLayer | undefined;
-  const setL = (k: keyof AnimLayer, v: unknown) => setA({ ...a, layers: a.layers.map((l: AnimLayer) => (l.id === sel ? { ...l, [k]: v } : l)) });
-  const add = (l: AnimLayer) => { setA({ ...a, layers: [...a.layers, l] }); setSel(l.id); };
-  const move = (i: number, d: number) => { const ls = [...a.layers]; const j = i + d; if (j < 0 || j >= ls.length) return; [ls[i], ls[j]] = [ls[j], ls[i]]; set('layers', ls); };
+  const setL = (k: keyof AnimLayer, v: unknown) => edit({ ...a, layers: a.layers.map((l: AnimLayer) => (l.id === sel ? { ...l, [k]: v } : l)) });
+  const add = (l: AnimLayer) => { edit({ ...a, layers: [...a.layers, l] }, true); setSel(l.id); };
+  const layersOp = (ls: AnimLayer[]) => edit({ ...a, layers: ls }, true);
+  const copy = (id: string) => { const i = a.layers.findIndex((l: AnimLayer) => l.id === id); const c = { ...a.layers[i], id: newLayer('image', 0).id, name: `${a.layers[i].name.slice(0, 26)}のコピー` }; layersOp([...a.layers.slice(0, i + 1), c, ...a.layers.slice(i + 1)]); setSel(c.id); };
+  const remove = (id: string) => { layersOp(a.layers.filter((x: AnimLayer) => x.id !== id)); if (sel === id) setSel(null); };
+  const move = (i: number, d: number) => { const ls = [...a.layers]; const j = i + d; if (j < 0 || j >= ls.length) return; [ls[i], ls[j]] = [ls[j], ls[i]]; set('layers', ls, true); };
   /** 基本情報の画像からワンタップで素材を配置 */
   const preset = (kind: 'bg' | 'main' | 'logo') => {
     const id = a[kind]; if (!id) { showToast('先に画像を選択してください'); return; }
@@ -126,12 +223,12 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
   };
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   return (
-    <div class="adm-modal" onClick={p.onClose}><div class="adm-dialog cs-wide an-editor" onClick={(e) => e.stopPropagation()}>
+    <div class="adm-modal"><div class="adm-dialog cs-wide an-editor">
       <h3>{p.a.id ? `アニメーション編集（ID: ${p.a.id}）` : '新規アニメーション'}</h3>
       <div class="an-cols">
         <div class="an-left">
-          <PreviewBox a={a} />
-          <h4>素材（レイヤー）<small class="adm-muted"> 下にあるほど手前に表示</small></h4>
+          <PreviewBox a={a} pl={pl} />
+          <h4>素材（レイヤー）<small class="adm-muted"> タイムラインで下にあるほど手前に表示</small></h4>
           <div class="adm-row">
             <button class="adm-btn sm" onClick={() => add(newLayer('image', a.dur))}>＋画像</button>
             <button class="adm-btn sm" onClick={() => add(newLayer('text', a.dur))}>＋文字</button>
@@ -143,15 +240,9 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
             <button class="adm-btn sm" onClick={() => preset('bg')}>背景</button>
             <button class="adm-btn sm" onClick={() => preset('main')}>メイン</button>
             <button class="adm-btn sm" onClick={() => preset('logo')}>ロゴ</button>
+            <span class="adm-sp" />
+            <button class="adm-btn sm" disabled={!hist.current.stack.length} onClick={undo}>↶ 元に戻す</button>
           </div>
-          <ul class="an-layers">{a.layers.map((l: AnimLayer, i: number) => (
-            <li class={l.id === sel ? 'on' : ''}>
-              <button class="an-lname" onClick={() => setSel(l.id)}>{TYPE_JA[l.type].slice(0, 2)} {l.name}<small>{(l.start / 1000).toFixed(1)}〜{(l.end / 1000).toFixed(1)}s</small></button>
-              <button class="adm-btn sm" aria-label="表示切替" onClick={() => set('layers', a.layers.map((x: AnimLayer) => (x.id === l.id ? { ...x, hidden: !x.hidden } : x)))}>{l.hidden ? '🚫' : '👁'}</button>
-              <button class="adm-btn sm" aria-label="奥へ" onClick={() => move(i, -1)}>↑</button>
-              <button class="adm-btn sm" aria-label="手前へ" onClick={() => move(i, 1)}>↓</button>
-              <button class="adm-btn sm red" aria-label="削除" onClick={() => { set('layers', a.layers.filter((x: AnimLayer) => x.id !== l.id)); if (sel === l.id) setSel(null); }}>✕</button>
-            </li>))}</ul>
         </div>
         <div class="an-right">
           {layer ? (
@@ -227,6 +318,9 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
           </div>
         </div>
       </div>
+      <Timeline a={a} sel={sel} t={pl.t} onSel={setSel} onSeek={(v) => pl.seekTo(v)} onBegin={() => snap(true)}
+        onDrag={(id, v) => setA((cur: any) => ({ ...cur, layers: cur.layers.map((l: AnimLayer) => (l.id === id ? { ...l, ...v } : l)) }))}
+        onMove={move} onCopy={copy} onRemove={remove} onToggle={(id) => layersOp(a.layers.map((x: AnimLayer) => (x.id === id ? { ...x, hidden: !x.hidden } : x)))} />
       <div class="adm-row">
         <button class="adm-btn primary" disabled={busy || !a.name.trim()} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>
         <button class="adm-btn" onClick={p.onClose}>キャンセル</button>
