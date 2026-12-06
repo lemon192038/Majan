@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { showToast } from '../api';
+import { catalog, showToast } from '../api';
 import { A, Panel, confirmOp } from './AdminConsole';
 import { AssetSlot } from './ContentStudio';
 import { AnimPlayer, assetUrl, type AnimDef, type AnimLayer } from '../anim/AnimPlayer';
@@ -295,7 +295,8 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
           <div class="adm-form">
             <label>アニメーション名（必須）<input value={a.name} maxLength={40} onInput={(e) => set('name', (e.target as HTMLInputElement).value)} /></label>
             <Num label="全体の長さ" unit="ms" v={a.dur} min={300} max={30000} step={100} on={(n) => set('dur', n)} />
-            <label>背景色<input type="color" value={a.bgColor.length === 7 ? a.bgColor : '#000000'} onInput={(e) => set('bgColor', (e.target as HTMLInputElement).value)} /></label>
+            <label>背景色<input type="color" disabled={a.bgColor === '#00000000'} value={a.bgColor.length === 7 ? a.bgColor : '#000000'} onInput={(e) => set('bgColor', (e.target as HTMLInputElement).value)} /></label>
+            <label class="adm-chk"><input type="checkbox" checked={a.bgColor === '#00000000'} onChange={(e) => set('bgColor', (e.target as HTMLInputElement).checked ? '#00000000' : '#000000', true)} />背景を透明にする（対局画面に重ねて表示）</label>
             <Num label="画面揺れ（冒頭）" unit="0〜40" v={a.shake} min={0} max={40} on={(n) => set('shake', n)} />
             <Num label="BGM音量" unit="0〜1" v={a.bgmVolume} min={0} max={1} step={0.05} on={(n) => set('bgmVolume', n)} />
             <label class="full">説明<textarea rows={2} maxLength={300} value={a.description} onInput={(e) => set('description', (e.target as HTMLTextAreaElement).value)} /></label>
@@ -308,13 +309,16 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
             <AssetSlot label="背景画像" kind="background" value={a.bg} onChange={(v) => set('bg', v)} />
             <AssetSlot label="BGM" kind="bgm" audio value={a.bgm} onChange={(v) => set('bgm', v)} />
           </div>
-          <h4>麻雀アクションへの自動挿入 <small class="adm-muted">（設定は保存されます。対局への反映は次の段階で有効になります）</small></h4>
+          <h4>麻雀アクションへの自動挿入 <small class="adm-muted">（公開中のものが対局で再生されます。特殊役＝役満・数え役満の和了）</small></h4>
           <div class="adm-form">
             <label class="adm-chk"><input type="checkbox" checked={a.auto.on} onChange={(e) => auto('on', (e.target as HTMLInputElement).checked)} />自動挿入を使う</label>
             <div class="full an-chips">{ACTION_JA.map(([k, l]) => <label class="adm-chk"><input type="checkbox" checked={a.auto.actions.includes(k)} onChange={() => auto('actions', toggle(a.auto.actions, k))} />{l}</label>)}</div>
             <label>タイミング<select value={a.auto.timing} onChange={(e) => auto('timing', (e.target as HTMLSelectElement).value)}><option value="start">アクション開始時に重ねる</option><option value="replace">標準演出と置き換える</option></select></label>
             <Num label="優先順位" unit="大きいほど優先" v={a.auto.priority} min={-1000} max={1000} on={(n) => auto('priority', n)} />
             <label class="adm-chk"><input type="checkbox" checked={a.auto.random} onChange={(e) => auto('random', (e.target as HTMLInputElement).checked)} />同順位はランダム</label>
+            <div class="full"><span>対象キャラクター（未選択＝全員。アクションしたプレイヤーの使用キャラで判定）</span>
+              <div class="an-chips an-charpick">{(catalog.value?.characters ?? []).map((c: any) => <label class="adm-chk"><input type="checkbox" checked={a.auto.chars.includes(c.id)} onChange={() => auto('chars', toggle(a.auto.chars, c.id))} />{c.name}</label>)}</div>
+            </div>
           </div>
         </div>
       </div>

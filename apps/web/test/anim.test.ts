@@ -35,3 +35,20 @@ describe('プレイヤーの見た目計算', () => {
     expect(layerState(L({ move: 'left', dx: 40 }), 1000)!.x).toBe(-40);
   });
 });
+
+import { pickAuto, type AutoAnim } from '../src/anim/auto';
+const an = (id: string, auto: Partial<NonNullable<AutoAnim['auto']>>, status = 'published'): AutoAnim => ({ id, name: id, dur: 1000, bgColor: '#000', bg: null, bgm: null, bgmVolume: 1, shake: 0, layers: [], status,
+  auto: { on: true, actions: ['pon'], timing: 'start', priority: 0, random: true, gachas: [], chars: [], ...auto } });
+describe('自動挿入の選択', () => {
+  it('アクション・ON/OFF・公開・キャラ条件・優先順位・ランダム', () => {
+    const list = [an('a', {}), an('b', { priority: 5, random: false }), an('c', { priority: 5, random: false }), an('d', { on: false, priority: 9 }), an('e', { priority: 9 }, 'hidden'), an('f', { priority: 20, chars: ['rino'] })];
+    expect(pickAuto(list, 'chi', 'x')).toBeNull();
+    expect(pickAuto(list, 'pon', 'x')!.id).toBe('b');
+    expect(pickAuto(list, 'pon', 'rino')!.id).toBe('f');
+    expect(pickAuto(list, 'pon', null)!.id).toBe('b');
+    const r = [an('p', { priority: 1 }), an('q', { priority: 1 })];
+    expect(pickAuto(r, 'pon', 'x', () => 0.99)!.id).toBe('q');
+    expect(pickAuto(r, 'pon', 'x', () => 0)!.id).toBe('p');
+    expect(pickAuto(undefined, 'pon', 'x')).toBeNull();
+  });
+});

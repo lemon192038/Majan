@@ -71,7 +71,7 @@ export interface PlayerControl { playing: boolean; seek?: { t: number; k: number
  * プレイヤー本体。control を渡すと外部から再生/一時停止/シークを操作でき、onTime で現在時刻を通知する。
  * 渡さない場合は自動再生（loop 指定で繰り返し）。
  */
-export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: boolean; sound?: boolean; onTime?: (t: number) => void; onDone?: () => void; class?: string }) {
+export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: boolean; sound?: boolean; volume?: number; onTime?: (t: number) => void; onDone?: () => void; class?: string }) {
   const [t, setT] = useState(0);
   const ref = useRef({ t: 0, last: 0, raf: 0, played: new Set<string>(), bgm: null as HTMLAudioElement | null, audios: [] as HTMLAudioElement[] });
   const playing = p.control ? p.control.playing : true;
@@ -81,10 +81,10 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
   const sounds = (from: number, to: number) => {
     const r = ref.current;
     if (!p.sound) return;
-    if (p.anim.bgm && from <= 0 && to >= 0 && !r.bgm) { const a = new Audio(assetUrl(p.anim.bgm)); a.volume = p.anim.bgmVolume; void a.play().catch(() => {}); r.bgm = a; }
+    if (p.anim.bgm && from <= 0 && to >= 0 && !r.bgm) { const a = new Audio(assetUrl(p.anim.bgm)); a.volume = p.anim.bgmVolume * (p.volume ?? 1); void a.play().catch(() => {}); r.bgm = a; }
     for (const l of p.anim.layers) {
       if (l.type !== 'sound' || l.hidden || !l.asset || r.played.has(l.id)) continue;
-      if (l.start >= from && l.start <= to) { r.played.add(l.id); const a = new Audio(assetUrl(l.asset)); a.volume = l.volume; void a.play().catch(() => {}); r.audios.push(a); }
+      if (l.start >= from && l.start <= to) { r.played.add(l.id); const a = new Audio(assetUrl(l.asset)); a.volume = l.volume * (p.volume ?? 1); void a.play().catch(() => {}); r.audios.push(a); }
     }
   };
   // シーク

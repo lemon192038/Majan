@@ -969,3 +969,9 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .tl-h.r { right: 0; border-radius: 0 7px 7px 0; }
 .tl-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff4a6a; pointer-events: none; box-shadow: 0 0 6px #ff4a6a; }
 @media (max-width: 700px) { .tl-body { grid-template-columns: 200px minmax(0, 1fr); } .tl-ib { width: 22px; } }
+
+/* ---------- 対局中の自動挿入アニメーション（D-064） ---------- */
+.ga-overlay { position: fixed; inset: 0; z-index: 130; display: grid; place-items: center; background: #0006; cursor: pointer; animation: ga-in .15s ease-out; }
+.ga-overlay .ga-stage { width: min(100vw, calc(100dvh * 16 / 9)); border-radius: 0; }
+@keyframes ga-in { from { opacity: 0; } }
+.an-charpick { max-height: 150px; overflow-y: auto; border: 1px solid #ffffff1a; border-radius: 8px; padding: 6px; }
