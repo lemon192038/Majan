@@ -21,7 +21,7 @@ export function Settings() {
         {row('リーチ演出', <Seg value={s.fxRiichi ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ fxRiichi: v === 1 })} />)}
         {row('アニメーション', <Seg value={s.fxAnim ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ fxAnim: v === 1 })} />)}
         {row('演出速度', <Seg value={s.fxSpeed} options={[['normal', '標準'], ['fast', '高速'], ['fastest', '最速']]} onChange={(v) => saveSettings({ fxSpeed: v })} />)}
-        {row('アクション演出（ポン・チー・カン・ツモ・ロン）', <Seg value={s.afxOn ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ afxOn: v === 1 })} />)}
+        {row('アクション演出（ポン・チー・カン・ツモ・ロン・リーチ）', <Seg value={s.afxOn ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ afxOn: v === 1 })} />)}
         {row('アクション演出の軽量モード', <Seg value={s.afxLight ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ afxLight: v === 1 })} />)}
         <p class="muted">演出は表示のみで、対局の進行・結果には影響しません。</p>
       </div>

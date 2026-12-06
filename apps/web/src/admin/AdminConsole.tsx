@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api, catalog, me, showToast } from '../api';
 import { go } from '../nav';
 import { ActionFxPlayer, FxIcon } from '../actionfx/ActionFxPlayer';
+import { StickView } from '../actionfx/StickView';
 import type { FxDef } from '../actionfx/data';
 
 /**
@@ -10,7 +11,7 @@ import type { FxDef } from '../actionfx/data';
  * 表示の出し分けは利便性のためだけで、権限の判定と実行可否はすべてサーバーが毎回検証する。
  */
 const RAR = ['LR', 'UR', 'SSR', 'SR', 'R', 'N'];
-const CATS: [string, string][] = [['pon', 'ポン'], ['chi', 'チー'], ['kan', 'カン'], ['tsumo', 'ツモ'], ['ron', 'ロン']];
+const CATS: [string, string][] = [['pon', 'ポン'], ['chi', 'チー'], ['kan', 'カン'], ['tsumo', 'ツモ'], ['ron', 'ロン'], ['riichi', 'リーチ'], ['stick', '供託棒']];
 const CUR: [string, string][] = [['CC', 'CC（コイン）'], ['EP', '交換P（ガチャ）'], ['FP', '演出P（演出ガチャ）'], ['EVT', 'イベントP']];
 const ROLE_JA: Record<string, string> = { super_admin: 'SUPER_ADMIN', admin: 'ADMIN', moderator: 'MODERATOR', user: 'USER' };
 const PERM_JA: Record<string, string> = {
@@ -348,7 +349,7 @@ function FxAdmin(p: { can: (x: string) => boolean }) {
   const load = () => void A('/api/admin/actionfx').then((r) => { if (r) { setList(r.items); setDirty(false); } });
   useEffect(load, []);
   const f = list?.find((x) => x.id === sel);
-  useEffect(() => { if (f) { setJson(JSON.stringify(f.recipe, null, 1)); setJsonErr(''); } }, [sel, list && !!f]);
+  useEffect(() => { if (f) { setJson(JSON.stringify(f.category === 'stick' ? f.stick : f.recipe, null, 1)); setJsonErr(''); } }, [sel, list && !!f]);
   if (!list) return <p>読み込み中…</p>;
   const upd = (patch: any) => { setList(list.map((x) => (x.id === sel ? { ...x, ...patch } : x))); setDirty(true); };
   const save = () => confirmOp({ title: '演出データを保存', needReason: true, lines: <p>即時に反映されます。標準演出は削除できません。部品構成が同じ「色違い」は保存できません。</p>, run: async (x) => { const r = await A('/api/admin/actionfx', { items: list, reason: x.reason }, 'PUT'); if (r) { setList(r.items); setDirty(false); showToast('保存しました（カタログ再読込で全画面に反映）'); } return !!r; } });
@@ -362,7 +363,7 @@ function FxAdmin(p: { can: (x: string) => boolean }) {
           <button onClick={() => { const base = shown.find((x) => x.acquisition === 'gacha') ?? shown[0]; const id = `fx_${cat}_new${Date.now().toString(36)}`; setList([...list, { ...structuredClone(base), id, name: '新しい演出', acquisition: 'gacha', published: false, version: '1.0.0' }]); setSel(id); setDirty(true); }}>＋ 演出を追加（選択中をコピー）</button>
         </div>
         {f && <div class="adm-fxedit">
-          <div class="adm-fxprev" onClick={() => setPrev((n) => n + 1)}><ActionFxPlayer key={`${f.id}:${prev}:${json.length}`} fx={f} mode="preview" sound={false} /></div>
+          <div class="adm-fxprev" onClick={() => setPrev((n) => n + 1)}>{f.category === 'stick' ? <div class="stick-stage" style={{ height: '100%' }}><StickView key={`${f.id}:${prev}:${json.length}`} skin={f.stick} class="drop" /></div> : <ActionFxPlayer key={`${f.id}:${prev}:${json.length}`} fx={f} mode="preview" sound={false} />}</div>
           <div class="adm-row"><button class="adm-btn sm" onClick={() => setPrev((n) => n + 1)}>▶ プレビュー</button><span class="adm-muted">{f.id}</span></div>
           <div class="adm-form">
             <label>名前<input value={f.name} onInput={(e) => upd({ name: (e.target as HTMLInputElement).value })} /></label>
@@ -374,8 +375,8 @@ function FxAdmin(p: { can: (x: string) => boolean }) {
             <label>期間限定 開始<input type="date" value={f.from ?? ''} onInput={(e) => upd({ from: (e.target as HTMLInputElement).value || null })} /></label>
             <label>期間限定 終了<input type="date" value={f.until ?? ''} onInput={(e) => upd({ until: (e.target as HTMLInputElement).value || null })} /></label>
           </div>
-          <label class="full">演出データ（レシピ JSON：背景・部品・粒子・文字・カメラ・効果音・ボイス・時間）
-            <textarea class="adm-json" value={json} onInput={(e) => { const t = (e.target as HTMLTextAreaElement).value; setJson(t); try { upd({ recipe: JSON.parse(t) }); setJsonErr(''); } catch (er) { setJsonErr((er as Error).message); } }} />
+          <label class="full">{f.category === 'stick' ? '供託棒スキン（JSON：pat=柄 plain/stripes/dots/wood/check/marble/wave/circuit/gold/crystal/flame/galaxy/scale/rainbow・body=色2つ・mark=中央の色・g=中央の記号・glow=発光色・anim=none/shine/pulse/flow/sparkle/flicker）' : '演出データ（レシピ JSON：背景・部品・粒子・文字・カメラ・効果音・ボイス・時間）'}
+            <textarea class="adm-json" value={json} onInput={(e) => { const t = (e.target as HTMLTextAreaElement).value; setJson(t); try { upd(f.category === 'stick' ? { stick: JSON.parse(t) } : { recipe: JSON.parse(t) }); setJsonErr(''); } catch (er) { setJsonErr((er as Error).message); } }} />
             {jsonErr && <span class="adm-err">JSONエラー: {jsonErr}</span>}
           </label>
           {p.can('economy') && f.acquisition === 'gacha' && <div class="adm-row">

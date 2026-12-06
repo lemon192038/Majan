@@ -9,6 +9,7 @@ import { GachaSkipController } from './GachaSkipController';
 import { RARITY_FX, rarityVars } from './RarityEffectManager';
 import { ActionFxPlayer } from '../actionfx/ActionFxPlayer';
 import { fxGet } from '../actionfx/data';
+import { StickView } from '../actionfx/StickView';
 import { Particles } from './particles';
 import { PullRequest, PullResponse, Quality, RANK, Rarity, RevealItem } from './types';
 
@@ -55,7 +56,7 @@ function FxReveal(p: { it: RevealItem }) {
   const r = p.it.rarity;
   return (
     <div class={`mv mv-r-${r} afx-reveal`} style={rarityVars(r) as any}>
-      <div class="afx-reveal-stage">{fx && <ActionFxPlayer fx={fx} mode="preview" loop />}</div>
+      <div class="afx-reveal-stage">{fx && (fx.category === 'stick' ? <div class="stick-stage"><StickView skin={fx.stick} class="drop" label={fx.name} /></div> : <ActionFxPlayer fx={fx} mode="preview" loop />)}</div>
       <div class="mv-plate">
         <div class="mv-stars">{'★'.repeat(STARS[r])}</div>
         <div class="mv-rar">{r}</div>

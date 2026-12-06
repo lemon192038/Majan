@@ -6,7 +6,8 @@ import { go } from '../nav';
 import { Chara, CharaArt, Modal, Seg, Tile, tileName, isRedTile } from '../components/ui';
 import { meldLayout } from '../game/meldLayout';
 import { ActionFxPlayer, playMs } from '../actionfx/ActionFxPlayer';
-import { FxDef, meldCategory, resolveFx } from '../actionfx/data';
+import { FxCategory, FxDef, meldCategory, resolveFx } from '../actionfx/data';
+import { StickView } from '../actionfx/StickView';
 import { CALL_WORD, PresentEvent, bounce, fxEnabled, flyTile, speedMul, wait } from '../game/presenter';
 
 const WIND = ['東', '南', '西', '北'];
@@ -53,9 +54,9 @@ export function GameScreen(p: { matchId: string }) {
   // アクション演出（ポン・チー・カン）: 1つずつ再生（キューで重複防止）。装備は対局開始時のスナップショット
   const [afx, setAfx] = useState<{ id: number; seat: number; where: string; fx: FxDef; mul: number } | null>(null);
   const afxDone = useRef<(() => void) | null>(null);
-  const playAction = (seat: number, meldType: string, mul: number) => new Promise<void>((res) => {
+  const playAction = (seat: number, cat: FxCategory, mul: number) => new Promise<void>((res) => {
     const s = stRef.current;
-    const fx = resolveFx(s?.players?.[seat]?.fx?.[meldCategory(meldType)], meldCategory(meldType));
+    const fx = resolveFx(s?.players?.[seat]?.fx?.[cat], cat);
     const id = Math.random();
     const end = () => { if (afxDone.current === end) afxDone.current = null; setAfx((a) => (a?.id === id ? null : a)); res(); };
     afxDone.current?.();
@@ -81,7 +82,10 @@ export function GameScreen(p: { matchId: string }) {
     const fx = fxEnabled();
     if (e.t === 'discard') {
       const key = `d:${e.seat}:${e.di}`;
-      if (e.riichi && fx.riichi) { popup(e.seat, 'リーチ', 'riichi', mul); sfx('call'); }
+      if (e.riichi && fx.riichi) {
+        // リーチ演出（装備スキン）。OFF 時は従来のポップアップ
+        if (settings.value.afxOn) await playAction(e.seat, 'riichi', mul); else { popup(e.seat, 'リーチ', 'riichi', mul); sfx('call'); }
+      }
       await frame();
       const dst = felt?.querySelector(`[data-k="${key}"]`) as HTMLElement | null;
       if (!felt || !dst) { unpend([key]); return; }
@@ -96,7 +100,7 @@ export function GameScreen(p: { matchId: string }) {
     }
     if (e.t === 'call') {
       const key = `m:${e.seat}:${e.mi}`;
-      if (fx.call && settings.value.afxOn) await playAction(e.seat, e.meld.type, mul);
+      if (fx.call && settings.value.afxOn) await playAction(e.seat, meldCategory(e.meld.type), mul);
       else if (fx.call) { popup(e.seat, CALL_WORD[e.meld.type] ?? 'カン', e.meld.type, mul); sfx('call'); }
       await wait(260 * mul);
       await frame();
@@ -288,7 +292,7 @@ export function GameScreen(p: { matchId: string }) {
     return (
       <div class="zone" data-seat={s} style={{ transform: `rotate(${ROT[where]}deg)`, '--sx': SXY[where][0], '--sy': SXY[where][1] } as any}>
         <div class={`z-label ${v.turn === s && v.phase !== 'ended' ? 'turn' : ''}`}><span class={`z-wind ${s === v.dealer ? 'dealer' : ''}`}>{WIND[pl.seatWind - 27]}</span><b>{v.points[s]}</b></div>
-        {pl.riichi && <span class="riichi-stick z-stick" aria-label="リーチ" />}
+        {pl.riichi && <StickView skin={resolveFx(st.players[s]?.fx?.stick, 'stick').stick} class="z-stick" label="リーチ棒" />}
         <div class="z-river"><River discards={pl.discards} players={players} seat={s} pending={pending} /></div>
         {pos(s) !== 0 && <div class="z-hand">
           {Array.from({ length: pl.handCount }, (_, i) => <span class={`tile stand ${i === pl.handCount - 1 && v.turn === s && v.phase === 'turn' && pl.handCount % 3 === 2 ? 'drawn' : ''}`} />)}

@@ -78,7 +78,7 @@ describe('管理API', () => {
     const d = await api('/api/admin/dashboard', { token: sup.token });
     expect(d.status).toBe(200);
     expect(d.data.users).toBeGreaterThanOrEqual(2);
-    expect(d.data.actionFx.total).toBe(105);
+    expect(d.data.actionFx.total).toBe(147);
     const s = await api('/api/admin/players?q=player_a', { token: sup.token });
     expect(s.data.rows[0].public_id).toBe(u.account.public_id);
     const det = await api(`/api/admin/players/${u.account.public_id}`, { token: sup.token });
@@ -163,6 +163,29 @@ describe('管理API', () => {
     // 元に戻す（削除）
     expect((await api('/api/admin/banners', { method: 'PUT', token: sup.token, body: { banners: list, reason: '戻す' } })).status).toBe(200);
     expect((await api('/api/admin/backups', { token: sup.token })).data.some((b: { label: string }) => b.label === 'before:banners')).toBe(true);
+  });
+
+  it('リーチ演出・供託棒スキン: 検証（スキン不正・色違い拒否）と旧保存データへの新カテゴリ補完', async () => {
+    const items = (await api('/api/admin/actionfx', { token: sup.token })).data.items as any[];
+    expect(items.filter((f) => f.category === 'riichi')).toHaveLength(21);
+    expect(items.filter((f) => f.category === 'stick')).toHaveLength(21);
+    const gold = items.find((f) => f.id === 'fx_stick_gold');
+    const bad = { ...gold, id: 'fx_stick_bad', stick: { ...gold.stick, pat: 'unknown' } };
+    let r = await api('/api/admin/actionfx', { method: 'PUT', token: sup.token, body: { items: [...items, bad], reason: 'x' } });
+    expect(r.status).toBe(400); expect(r.data.error.message).toContain('供託棒');
+    const recolor = { ...gold, id: 'fx_stick_gold2', stick: { ...gold.stick, body: ['#ff0000', '#00ff00'] } };
+    r = await api('/api/admin/actionfx', { method: 'PUT', token: sup.token, body: { items: [...items, recolor], reason: 'x' } });
+    expect(r.status).toBe(400); expect(r.data.error.message).toContain('色違い');
+    const ponWithSkin = items.map((f) => (f.id === 'fx_pon_flame' ? { ...f, stick: gold.stick } : f));
+    expect((await api('/api/admin/actionfx', { method: 'PUT', token: sup.token, body: { items: ponWithSkin, reason: 'x' } })).status).toBe(400);
+    // 旧バージョン（リーチ・供託棒なし）で保存された一覧でも、読み込み時にカタログから補われる
+    const { withNewCategories, validateFx } = await import('../src/config/runtime.js');
+    const old = items.filter((f) => f.category !== 'riichi' && f.category !== 'stick');
+    const merged = withNewCategories(old);
+    expect(merged.filter((f) => f.category === 'stick')).toHaveLength(21);
+    expect(() => validateFx(merged)).not.toThrow();
+    // 標準供託棒は削除できない
+    expect((await api('/api/admin/actionfx', { method: 'PUT', token: sup.token, body: { items: items.filter((f) => f.id !== 'fx_stick_std'), reason: 'x' } })).status).toBe(400);
   });
 
   it('演出管理: 追加・編集・非公開・標準は削除不可・色違い拒否', async () => {

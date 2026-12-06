@@ -168,18 +168,20 @@ describe('経済', () => {
 });
 
 describe('アクション演出（D-054）', () => {
-  it('カタログ: 5カテゴリ×20種・標準5種・確率合計100%', async () => {
+  it('カタログ: 7カテゴリ（リーチ・供託棒含む）×20種・標準7種・確率合計100%', async () => {
     const cat = await api('/api/catalog');
     const items = cat.data.actionFx.items as { id: string; category: string; rarity: string; acquisition: string; recipe: { dur: number; parts: unknown[] } }[];
-    expect(items.filter((x) => x.acquisition === 'gacha')).toHaveLength(100);
-    for (const c of ['pon', 'chi', 'kan', 'tsumo', 'ron']) {
+    expect(items.filter((x) => x.acquisition === 'gacha')).toHaveLength(140);
+    for (const c of ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick']) {
       expect(items.filter((x) => x.category === c && x.acquisition === 'gacha')).toHaveLength(20);
       expect(items.find((x) => x.id === `fx_${c}_std`)?.acquisition).toBe('default');
     }
     const b = cat.data.banners.find((x: { id: string }) => x.id === 'actionfx');
     const sum = b.items.reduce((a: number, x: { rate: number }) => a + x.rate, 0);
     expect(sum).toBeCloseTo(100, 6);
-    expect(b.items).toHaveLength(100);
+    expect(b.items).toHaveLength(140);
+    // 供託棒スキンは全てスキンデータを持つ
+    for (const x of items.filter((y) => y.category === 'stick')) expect((x as any).stick?.body).toHaveLength(2);
   });
   it('ガチャ→重複FP→交換→装備検証→対局スナップショット', async () => {
     const u = await user('fxuser');
@@ -187,7 +189,7 @@ describe('アクション演出（D-054）', () => {
     const id = u.account.id;
     await grantCC(db, id, 1_000_000, 'test', null, null);
     let st = await api('/api/actionfx', { token: u.token });
-    expect(st.data.loadout).toEqual({ pon: 'fx_pon_std', chi: 'fx_chi_std', kan: 'fx_kan_std', tsumo: 'fx_tsumo_std', ron: 'fx_ron_std' });
+    expect(st.data.loadout).toEqual({ pon: 'fx_pon_std', chi: 'fx_chi_std', kan: 'fx_kan_std', tsumo: 'fx_tsumo_std', ron: 'fx_ron_std', riichi: 'fx_riichi_std', stick: 'fx_stick_std' });
     // 常に先頭アイテムを引く乱数 → 2回目以降は重複になり FP が加算される
     const first = (n: number) => 0 * n;
     const a = await gachaPull(db, id, 'actionfx', 1, { rand: first });
@@ -224,6 +226,12 @@ describe('アクション演出（D-054）', () => {
     expect(ex.status).toBe(200);
     expect((await api('/api/actionfx/exchange', { token: u.token, body: { itemId: lr } })).status).toBe(409);
     expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'ron', itemId: lr } })).status).toBe(200);
+    // 供託棒スキン・リーチ演出（LR）を交換して装備。カテゴリ違いは拒否
+    await db.prepare("INSERT INTO currency_ledger (account_id, currency, amount, balance_after, transaction_type, created_at) VALUES (?, 'FP', 5000, ?, 'test', ?)").run(id, (await balance(db, id, 'FP')) + 5000, Date.now());
+    for (const it of ['fx_stick_amaterasu', 'fx_riichi_genesis']) expect([200, 409]).toContain((await api('/api/actionfx/exchange', { token: u.token, body: { itemId: it } })).status); // 409=ガチャで入手済み
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'riichi', itemId: 'fx_stick_amaterasu' } })).status).toBe(400);
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'stick', itemId: 'fx_stick_amaterasu' } })).status).toBe(200);
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'riichi', itemId: 'fx_riichi_genesis' } })).status).toBe(200);
     expect(await verifyLedger(db, id)).toBe(true);
     // 対局開始時のスナップショット: 自分の装備が配信され、途中変更は反映されない
     const c = await connect(u.token);
@@ -231,7 +239,11 @@ describe('アクション演出（D-054）', () => {
     c.ws.send(JSON.stringify({ t: 'watch', matchId: r.data.matchId }));
     const s1 = await c.wait((m) => m.t === 'state');
     expect(s1.players[s1.seat].fx.ron).toBe(lr);
-    for (const [i, p] of (s1.players as { fx: Record<string, string> }[]).entries()) if (i !== s1.seat) expect(Object.keys(p.fx).sort()).toEqual(['chi', 'kan', 'pon', 'ron', 'tsumo']);
+    for (const [i, p] of (s1.players as { fx: Record<string, string> }[]).entries()) if (i !== s1.seat) expect(Object.keys(p.fx).sort()).toEqual(['chi', 'kan', 'pon', 'riichi', 'ron', 'stick', 'tsumo']);
+    // リーチ演出・供託棒スキンも同じ仕組みで装備・配信される（他家にも見える装備情報のみ）
+    expect(s1.players[s1.seat].fx.stick).toBe('fx_stick_amaterasu');
+    expect(s1.players[s1.seat].fx.riichi).toBe('fx_riichi_genesis');
+    expect(JSON.stringify(s1.players)).not.toContain('"hand"');
     await api('/api/actionfx/equip', { token: u.token, body: { category: 'ron', itemId: 'fx_ron_std' } });
     st = await api('/api/actionfx', { token: u.token });
     expect(st.data.loadout.ron).toBe('fx_ron_std');

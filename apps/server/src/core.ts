@@ -267,7 +267,7 @@ export function createCore(opts: CoreOptions) {
       let body: Record<string, unknown> = {};
       if (req.method !== 'GET') {
         const raw = await req.text();
-        if (raw.length > 64 * 1024) throw err(413, 'too_large', MSG.invalid);
+        if (raw.length > (url.pathname.startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024)) throw err(413, 'too_large', MSG.invalid); // 管理API（演出一覧の一括保存）は大きめ
         if (raw) { try { body = JSON.parse(raw); } catch { throw err(400, 'bad_json', MSG.invalid); } }
         if (typeof body !== 'object' || body === null || Array.isArray(body)) body = {};
       }

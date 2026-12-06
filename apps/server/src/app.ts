@@ -54,9 +54,11 @@ export function createApp(opts: AppOptions) {
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
+  // 管理API（演出一覧の一括保存など）は大きめ、それ以外は 64KB まで
+  const limit = (req.url ?? '').startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024;
   return new Promise((resolve, reject) => {
     let size = 0; const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => { size += c.length; if (size > 64 * 1024) { reject(err(413, 'too_large', MSG.invalid)); req.destroy(); } else chunks.push(c); });
+    req.on('data', (c: Buffer) => { size += c.length; if (size > limit) { reject(err(413, 'too_large', MSG.invalid)); req.destroy(); } else chunks.push(c); });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });

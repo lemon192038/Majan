@@ -779,3 +779,35 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .ap-caution { color: #ffb3bc; margin: 8px 0 0; } .ap-note { font-size: .8em; margin: 8px 0 0; }
 .tile.assist-pick { outline: 3px solid #7fb2ff; outline-offset: 1px; box-shadow: 0 0 14px #7fb2ff; transform: translateY(-6px); }
 @media (max-width: 760px), (max-height: 500px) { .assist-panel { top: 44px; right: 6px; max-height: calc(100% - 110px); font-size: .82em; } }
+
+/* ===== 供託棒スキン ===== */
+.stick-skin { display: inline-block; position: relative; width: 120px; height: 10px; border-radius: 999px; vertical-align: middle;
+  box-shadow: 0 1px 2px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.35), 0 0 8px var(--glow); }
+.stick-skin .sk-mark { position: absolute; left: 50%; top: 50%; height: 100%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: var(--mk); box-shadow: 0 0 0 1px rgba(0,0,0,.15); display: grid; place-items: center; font-style: normal; }
+.stick-skin.has-g .sk-mark { height: 190%; background: radial-gradient(circle, var(--mk) 0 55%, transparent 58%); box-shadow: none; }
+.stick-skin .sk-mark b { font-size: inherit; line-height: 1; font-weight: 400; filter: drop-shadow(0 0 2px rgba(0,0,0,.5)); display: block; }
+.stick-skin.has-g { font-size: 12px; }
+.z-stick.stick-skin { font-size: calc(var(--tile-w) * .36); }
+.stick-skin .sk-clip { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.stick-skin .sk-fx { position: absolute; inset: 0; font-style: normal; }
+.stick-skin.an-shine .sk-fx { background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.85) 50%, transparent 65%); background-size: 250% 100%; animation: sk-shine 2.6s ease-in-out infinite; }
+@keyframes sk-shine { 0%, 40% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
+.stick-skin.an-flow .sk-fx { background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(255,255,255,.45) 22px, transparent 26px 40px); animation: sk-flow 1.6s linear infinite; }
+@keyframes sk-flow { to { transform: translateX(40px); } }
+.stick-skin.an-flow .sk-clip .sk-fx { left: -40px; }
+.stick-skin.an-sparkle .sk-fx { background: radial-gradient(circle at 18% 40%, #fff 0 1.2px, transparent 2px), radial-gradient(circle at 44% 65%, #fff 0 1px, transparent 2px), radial-gradient(circle at 71% 35%, #fff 0 1.2px, transparent 2px), radial-gradient(circle at 90% 60%, #fff 0 1px, transparent 2px); animation: sk-twinkle 1.4s ease-in-out infinite alternate; }
+@keyframes sk-twinkle { from { opacity: .15; } to { opacity: 1; } }
+.stick-skin.an-pulse { animation: sk-pulse 1.8s ease-in-out infinite; }
+@keyframes sk-pulse { 50% { box-shadow: 0 1px 2px rgba(0,0,0,.45), 0 0 16px var(--glow), 0 0 4px var(--glow); } }
+.stick-skin.an-flicker { animation: sk-flicker 1.1s steps(1) infinite; }
+@keyframes sk-flicker { 0% { filter: brightness(1); } 30% { filter: brightness(1.25); } 55% { filter: brightness(.95); } 75% { filter: brightness(1.15); } }
+.stick-skin.pat-rainbow.an-flow { background-size: 200% 100% !important; animation: sk-rainbow 3s linear infinite; }
+@keyframes sk-rainbow { to { background-position: 200% 0; } }
+@media (prefers-reduced-motion: reduce) { .stick-skin, .stick-skin .sk-fx { animation: none !important; } }
+.fx-off .stick-skin, .fx-off .stick-skin .sk-fx { animation-play-state: paused; }
+/* 図鑑・プレビュー */
+.stick-stage { position: relative; display: grid; place-items: center; height: 150px; border-radius: 12px; background: radial-gradient(ellipse at 50% 40%, #2f6a4a, #163a28); box-shadow: inset 0 0 30px rgba(0,0,0,.5); overflow: hidden; }
+.stick-stage .stick-skin { width: min(78%, 360px); height: 22px; font-size: 24px; }
+.stick-stage .stick-skin.drop { animation: stick-in .5s cubic-bezier(.2, 1.4, .4, 1); }
+.stick-stage .ss-tile { position: absolute; bottom: 14px; color: #fff8; font-size: 12px; }
+.afx-reveal-stage .stick-stage { height: 100%; background: transparent; box-shadow: none; }

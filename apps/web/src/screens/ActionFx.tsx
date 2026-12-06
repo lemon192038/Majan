@@ -6,7 +6,8 @@ import { GachaResultManager } from '../gacha/GachaResultManager';
 import { GachaAudioManager } from '../gacha/GachaAudioManager';
 import type { PullRequest } from '../gacha/types';
 import { ActionFxPlayer, FxIcon } from '../actionfx/ActionFxPlayer';
-import { FX_CATEGORIES, FX_WORD, FxCategory, FxDef, fxGet, fxList } from '../actionfx/data';
+import { FX_CATEGORIES, FX_WORD, FxCategory, FxDef, fxGet, fxKindLabel, fxList } from '../actionfx/data';
+import { StickView } from '../actionfx/StickView';
 
 const RAR = ['LR', 'UR', 'SSR', 'SR', 'R', 'N'];
 type Tab = 'gacha' | 'book' | 'equip' | 'exchange' | 'history';
@@ -46,7 +47,7 @@ export function ActionFxScreen() {
   };
   const equip = async (f: FxDef) => {
     const r = await call(api('/api/actionfx/equip', { category: f.category, itemId: f.id }));
-    if (r) { setSt({ ...st, loadout: r.loadout }); showToast(`${FX_WORD[f.category]}演出「${f.name}」を装備しました`); }
+    if (r) { setSt({ ...st, loadout: r.loadout }); showToast(`${fxKindLabel(f.category)}「${f.name}」を装備しました`); }
   };
   const exchange = (f: FxDef) => setConfirm({
     label: `「${f.name}」(${FX_WORD[f.category]}・${f.rarity}) を演出P ${cat.actionFx.exchange[f.rarity]} で交換しますか？`,
@@ -75,7 +76,7 @@ export function ActionFxScreen() {
         <Seg value={tab} options={[['gacha', 'ガチャ'], ['book', '図鑑'], ['equip', '装備'], ['exchange', '交換所'], ['history', '履歴']]} onChange={setTab} />
         <span class="spacer" /><span class="cc">{(me.value?.cc ?? 0).toLocaleString()} CC</span><span class="cc">演出P {st.fp.toLocaleString()}</span>
       </div>
-      <p class="muted">ポン・チー・カン・ツモ・ロンの演出を変更できます。演出は見た目だけで、対局の有利不利・牌・点数には一切影響しません。</p>
+      <p class="muted">ポン・チー・カン・ツモ・ロン・リーチの演出と、リーチ時の供託棒スキンを変更できます。演出は見た目だけで、対局の有利不利・牌・点数には一切影響しません。</p>
 
       {tab === 'gacha' && pending && !gacha && <div class="panel g-pending"><b>受け取っていない募集結果があります</b><p class="muted">結果はサーバーで保護されています。</p><button class="btn primary" onClick={() => { GachaAudioManager.unlock(); setBusy(true); setGacha({ bannerId: pending.bannerId, count: pending.count, free: pending.free, key: pending.key }); }}>結果を表示</button></div>}
       {tab === 'gacha' && (
@@ -103,7 +104,7 @@ export function ActionFxScreen() {
         <>
           <div class="panel afx-loadout">{FX_CATEGORIES.map((c) => { const f = fxGet(st.loadout[c]) ?? inCat(c)[0]; return (
             <button class={`afx-slot ${c === fcat ? 'on' : ''}`} onClick={() => setFcat(c)}><b>{FX_WORD[c]}</b>{f && <FxIcon fx={f} size={40} />}<span class="nm">{f?.name}</span></button>); })}</div>
-          <div class="panel"><p class="muted">タップでプレビュー、「装備」で{FX_WORD[fcat]}の演出を変更します（次の対局から反映。進行中の対局には影響しません）。</p>
+          <div class="panel"><p class="muted">タップでプレビュー、「装備」で{fxKindLabel(fcat)}を変更します（次の対局から反映。進行中の対局には影響しません）。</p>
             {grid(inCat(fcat).filter(isOwned), setPreview, (f) => st.loadout[f.category] !== f.id && <span class="btn small" role="button" onClick={(e) => { e.stopPropagation(); void equip(f); }}>装備</span>)}
           </div>
         </>
@@ -125,7 +126,7 @@ export function ActionFxScreen() {
       )}
 
       {preview && (
-        <Modal title={`${FX_WORD[preview.category]}演出：${isOwned(preview) ? preview.name : '？？？'}`} onClose={() => setPreview(null)}>
+        <Modal title={`${fxKindLabel(preview.category)}：${isOwned(preview) ? preview.name : '？？？'}`} onClose={() => setPreview(null)}>
           <FxPreview fx={preview} />
           <p><span class={`rar ${preview.rarity}`}>{preview.acquisition === 'default' ? '標準' : preview.rarity}</span>　入手: {preview.acquisition === 'default' ? '初期所持' : 'アクション演出募集・演出P交換所'}　<span class="muted">v{preview.version}</span></p>
           {!isOwned(preview) && <p class="muted">未所持の演出もプレビューできます（装備は所持後）。</p>}
@@ -147,8 +148,27 @@ export function ActionFxScreen() {
   );
 }
 
+/** 供託棒スキンのプレビュー（卓に置く動きを再現） */
+export function StickPreview(p: { fx: FxDef }) {
+  const [n, setN] = useState(0);
+  return (
+    <div>
+      <div class="stick-stage" onClick={() => setN((x) => x + 1)}>
+        <StickView key={n} skin={p.fx.stick} class="drop" label={p.fx.name} />
+        <span class="ss-tile">リーチ宣言時に卓へ置かれる棒の見た目です</span>
+      </div>
+      <div class="row" style={{ marginTop: 6 }}><button class="btn small" onClick={() => setN((x) => x + 1)}>▶ 置き直す</button></div>
+    </div>
+  );
+}
+
 /** プレビュー（対局と同じプレイヤー・同じデータで再生） */
 function FxPreview(p: { fx: FxDef }) {
+  if (p.fx.category === 'stick') return <StickPreview fx={p.fx} />;
+  return <FxPlayPreview fx={p.fx} />;
+}
+
+function FxPlayPreview(p: { fx: FxDef }) {
   const [n, setN] = useState(0);
   const [mode, setMode] = useState<'seat' | 'full'>(p.fx.category === 'tsumo' || p.fx.category === 'ron' ? 'full' : 'seat');
   const [mul, setMul] = useState(1);

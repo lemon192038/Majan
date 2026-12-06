@@ -5,9 +5,12 @@ import type { Rarity } from '../gacha/types';
  * 麻雀アクション演出のデータ（サーバーのカタログ /api/catalog の actionFx をそのまま使う）。
  * 再生処理（ActionFxPlayer）はレシピを解釈するだけなので、演出の追加はサーバー側のデータ追加のみで完結する。
  */
-export type FxCategory = 'pon' | 'chi' | 'kan' | 'tsumo' | 'ron';
-export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron'];
-export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン' };
+export type FxCategory = 'pon' | 'chi' | 'kan' | 'tsumo' | 'ron' | 'riichi' | 'stick';
+export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick'];
+export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン', riichi: 'リーチ', stick: '供託棒' };
+/** カテゴリの表示名（「〇〇演出」/「供託棒スキン」） */
+export const fxKindLabel = (c: FxCategory) => (c === 'stick' ? '供託棒スキン' : `${FX_WORD[c]}演出`);
+export interface StickSkin { pat: string; body: [string, string]; mark: string; g?: string; glow?: string; anim: string }
 
 export interface FxPart { p: string; c: string; c2?: string; g?: string; n?: number; at?: number; m?: string }
 export interface FxRecipe {
@@ -21,7 +24,7 @@ export interface FxRecipe {
   cut?: boolean;
   voice?: string;
 }
-export interface FxDef { id: string; name: string; category: FxCategory; rarity: Rarity; icon: string; color: string; recipe: FxRecipe; acquisition: 'default' | 'gacha'; version: string }
+export interface FxDef { id: string; name: string; category: FxCategory; rarity: Rarity; icon: string; color: string; recipe: FxRecipe; acquisition: 'default' | 'gacha'; version: string; stick?: StickSkin }
 
 /** カタログ未取得時でも必ず再生できる組み込みの標準演出 */
 const BUILTIN = (c: FxCategory): FxDef => ({
@@ -41,6 +44,7 @@ export function validRecipe(r: unknown): r is FxRecipe {
 /** 装備IDから再生する演出を決める（未設定・未知・カテゴリ不一致・破損データは標準） */
 export function resolveFx(id: string | null | undefined, cat: FxCategory): FxDef {
   const f = fxGet(id);
+  if (cat === 'stick') return f && f.category === 'stick' && f.stick?.body ? f : (fxGet('fx_stick_std') ?? BUILTIN('stick'));
   if (f && f.category === cat && validRecipe(f.recipe)) return f;
   const std = fxGet(`fx_${cat}_std`);
   return std && validRecipe(std.recipe) ? std : BUILTIN(cat);

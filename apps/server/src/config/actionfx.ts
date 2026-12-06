@@ -1,13 +1,20 @@
 /**
- * 麻雀アクション演出（ポン・チー・カン・ツモ・ロン）のカタログ。完全な装飾アイテムで対局には一切影響しない。
+ * 麻雀アクション演出（ポン・チー・カン・ツモ・ロン・リーチ）と供託棒スキンのカタログ。完全な装飾アイテムで対局には一切影響しない。
  * 演出の見た目は「レシピ（データ）」で定義し、再生はクライアントの共通プレイヤーが行う。
  * 新しい演出はこの配列に1行追加するだけで、ガチャ・図鑑・装備・対局再生に反映される。
  */
 import type { Rarity } from './catalog.js';
 
-export type FxCategory = 'pon' | 'chi' | 'kan' | 'tsumo' | 'ron';
-export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron'];
-export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン' };
+export type FxCategory = 'pon' | 'chi' | 'kan' | 'tsumo' | 'ron' | 'riichi' | 'stick';
+export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick'];
+export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン', riichi: 'リーチ', stick: '供託棒' };
+
+/** 供託棒（リーチ棒）のスキン。対局卓に置かれる棒の見た目だけを変える */
+export type StickPattern = 'plain' | 'stripes' | 'dots' | 'wood' | 'check' | 'marble' | 'wave' | 'circuit' | 'gold' | 'crystal' | 'flame' | 'galaxy' | 'scale' | 'rainbow';
+export const STICK_PATTERNS: StickPattern[] = ['plain', 'stripes', 'dots', 'wood', 'check', 'marble', 'wave', 'circuit', 'gold', 'crystal', 'flame', 'galaxy', 'scale', 'rainbow'];
+export type StickAnim = 'none' | 'shine' | 'pulse' | 'flow' | 'sparkle' | 'flicker';
+export const STICK_ANIMS: StickAnim[] = ['none', 'shine', 'pulse', 'flow', 'sparkle', 'flicker'];
+export interface StickSkin { pat: StickPattern; body: [string, string]; mark: string; g?: string; glow?: string; anim: StickAnim }
 
 /** 再利用可能なアニメーション部品 */
 export type PartKind = 'rings' | 'rays' | 'glyph' | 'slash' | 'pillar' | 'crack' | 'portal' | 'orb' | 'grid' | 'waves' | 'shards' | 'circle'
@@ -35,6 +42,8 @@ export interface ActionFx {
   recipe: FxRecipe;
   acquisition: 'default' | 'gacha';
   version: string;
+  /** category='stick' のみ: 供託棒の見た目 */
+  stick?: StickSkin;
 }
 
 const DUR: Record<Rarity, number> = { N: 900, R: 1050, SR: 1250, SSR: 1500, UR: 1800, LR: 2300 };
@@ -47,12 +56,26 @@ type W = FxRecipe['word'];
 const w = (f: W['f'], fill: string, stroke: string, glow: string, m: W['m']): W => ({ f, fill, stroke, glow, m });
 
 /** 標準演出（初期装備・フォールバック） */
-const STD = (category: FxCategory): ActionFx => ({
+/** 演出の重複判定に使う構成シグネチャ（色以外の要素） */
+export const fxSignature = (f: { category: string; recipe: FxRecipe; stick?: StickSkin }) => f.category === 'stick'
+  ? JSON.stringify(['stick', f.stick?.pat, f.stick?.g ?? '', f.stick?.anim])
+  : JSON.stringify([f.recipe.parts.map((p) => [p.p, p.g ?? '', p.m ?? '']), f.recipe.pt?.k ?? '', f.recipe.word.m, f.recipe.word.f, f.recipe.bg.k]);
+
+/** 供託棒スキン（置いたときの効果音のみの短いレシピを持つ） */
+const STICK_RECIPE: FxRecipe = { dur: 600, bg: { k: 'none', c: [] }, parts: [], word: w('gothic', '#ffffff', '#1a1240', '#ffffff', 'drop'), sfx: { k: 'chime', notes: [12] } };
+const S = (slug: string, name: string, rarity: Rarity, icon: string, color: string, stick: StickSkin): ActionFx => ({
+  id: `fx_stick_${slug}`, name, category: 'stick', rarity, icon, color, acquisition: 'gacha', version: V, recipe: STICK_RECIPE, stick,
+});
+
+const STD = (category: FxCategory): ActionFx => category === 'stick' ? {
+  id: 'fx_stick_std', name: '標準', category, rarity: 'N', icon: '▬', color: '#ffffff', acquisition: 'default', version: V, recipe: STICK_RECIPE,
+  stick: { pat: 'plain', body: ['#ffffff', '#f2f2f2'], mark: '#e0182b', anim: 'none' },
+} : ({
   id: `fx_${category}_std`, name: '標準', category, rarity: 'N', icon: FX_WORD[category][0], color: '#8ab0ff', acquisition: 'default', version: V,
   recipe: {
     dur: category === 'tsumo' || category === 'ron' ? 1600 : 800,
     bg: { k: 'none', c: [] },
-    parts: category === 'tsumo' || category === 'ron' ? [{ p: 'rays', c: category === 'ron' ? '#ff6a6a' : '#6ad0ff' }, { p: 'bands', c: '#ffffff' }] : [],
+    parts: category === 'tsumo' || category === 'ron' ? [{ p: 'rays', c: category === 'ron' ? '#ff6a6a' : '#6ad0ff' }, { p: 'bands', c: '#ffffff' }] : category === 'riichi' ? [{ p: 'bands', c: '#ffffff' }] : [],
     word: w('gothic', '#ffffff', '#1a1240', category === 'ron' ? '#ff4060' : '#60c0ff', 'slam'),
     sfx: { k: category === 'tsumo' || category === 'ron' ? 'impact' : 'whoosh' },
     cut: category === 'tsumo' || category === 'ron',
@@ -60,7 +83,7 @@ const STD = (category: FxCategory): ActionFx => ({
 });
 
 export const ACTION_FX: ActionFx[] = [
-  ...(['pon', 'chi', 'kan', 'tsumo', 'ron'] as FxCategory[]).map(STD),
+  ...FX_CATEGORIES.map(STD),
 
   // ===================== ポン =====================
   F('pon', 'flame', '炎', 'N', '🔥', '#ff6a2a', { bg: { k: 'radial', c: ['#ff7a2a55', 'transparent'] }, parts: [{ p: 'pulse', c: '#ff7a2a' }], pt: { k: 'embers', n: 40 }, word: w('brush', '#ffe0a0', '#7a1a00', '#ff6a00', 'slam'), sfx: { k: 'boom' } }),
@@ -171,6 +194,50 @@ export const ACTION_FX: ActionFx[] = [
   F('ron', 'goldjudge', '黄金の審判', 'SR', '⚜', '#ffd04a', { bg: { k: 'radial', c: ['#ffd04a66', '#3a2000cc'] }, parts: [{ p: 'circle', c: '#ffd04a' }, { p: 'rays', c: '#ffd04a', at: 250 }, { p: 'glyph', c: '#ffd04a', g: '⚜', m: 'pop', at: 300 }], pt: { k: 'sparks', c: '#ffe680', n: 80 }, word: w('serif', '#fff6c0', '#4a3000', '#ffd04a', 'slam'), sfx: { k: 'bell', notes: [0, 7, 12] } }),
   F('ron', 'infinite', '無限の光', 'SR', '♾', '#e0f8ff', { bg: { k: 'radial', c: ['#ffffffaa', '#a0d0ff88'], a: 'pulse' }, parts: [{ p: 'rings', c: '#ffffff', n: 5 }, { p: 'mirror', c: '#e0f8ff', at: 200 }], pt: { k: 'light', c: '#ffffff', n: 90 }, word: w('round', '#ffffff', '#1a3a5a', '#bfe0ff', 'rise'), sfx: { k: 'chime', notes: [0, 7, 14, 21] } }),
   F('ron', 'worldend', '世界の終焉', 'LR', '🌍', '#ff3b5c', { bg: { k: 'radial', c: ['#ffffffff', '#ff3b5cee', '#000000ff'], a: 'zoom' }, parts: [{ p: 'eclipse', c: '#ff3b5c' }, { p: 'crack', c: '#ffffff', at: 300 }, { p: 'meteor', c: '#ffb070', n: 12, at: 450 }, { p: 'flash', c: '#ffffff', at: 800 }, { p: 'shards', c: '#ff8a9a', n: 20, at: 850 }, { p: 'rays', c: '#ffd24a', at: 1000 }, { p: 'iris', c: '#000000', at: 1500 }], pt: { k: 'embers', c: '#ffd24a', n: 170, rainbow: true }, word: w('serif', '#ffffff', '#3a0010', '#ff3b5c', 'zoom'), cam: 'quake', sfx: { k: 'boom', notes: [-12, -5, 0, 7, 12, 19] }, voice: '世界は終わり、そして始まる。ロン。' }),
+
+  // ===================== リーチ =====================
+  F('riichi', 'flame', '烈火', 'N', '🔥', '#ff6a2a', { bg: { k: 'radial', c: ['#ff7a2a44', 'transparent'] }, parts: [{ p: 'pulse', c: '#ff7a2a' }], pt: { k: 'embers', n: 40 }, word: w('brush', '#ffe0a0', '#7a1a00', '#ff6a00', 'slam'), sfx: { k: 'boom' } }),
+  F('riichi', 'frost', '氷結', 'N', '❄', '#8adfff', { bg: { k: 'radial', c: ['#bff0ff44', 'transparent'] }, parts: [{ p: 'shards', c: '#dff6ff', n: 6 }], pt: { k: 'snow', n: 30 }, word: w('serif', '#eaffff', '#1a5a8a', '#8adfff', 'drop'), sfx: { k: 'glass' } }),
+  F('riichi', 'sakura', '桜吹雪', 'N', '🌸', '#ffb7d0', { bg: { k: 'radial', c: ['#ffd6e644', 'transparent'] }, parts: [{ p: 'glyph', c: '#ffb7d0', g: '🌸', m: 'spin' }], pt: { k: 'petals', n: 45 }, word: w('round', '#fff0f6', '#a03060', '#ff8ab8', 'bounce'), sfx: { k: 'chime', notes: [7, 12] } }),
+  F('riichi', 'sumi', '墨一閃', 'N', '🖌', '#2a2a2a', { bg: { k: 'linear', c: ['#f5efe066', 'transparent'] }, parts: [{ p: 'bands', c: '#1a1a1a' }], word: w('brush', '#1a1a1a', '#f5efe0', '#888888', 'stretch'), sfx: { k: 'whoosh' } }),
+  F('riichi', 'gale', '疾風', 'N', '🌀', '#7ad8c0', { bg: { k: 'none', c: [] }, parts: [{ p: 'slash', c: '#c8fff0', n: 3 }], pt: { k: 'wind', n: 30 }, word: w('italic', '#eafff8', '#0a4a3a', '#7ad8c0', 'split'), sfx: { k: 'whoosh', notes: [0, 5] } }),
+  F('riichi', 'thunder', '雷鳴', 'R', '⚡', '#ffe14a', { bg: { k: 'linear', c: ['#1a1a40aa', '#3a3a8aaa'], a: 'flicker' }, parts: [{ p: 'lightning', c: '#fff6a0', n: 2 }, { p: 'flash', c: '#ffffff', at: 120 }], word: w('gothic', '#fff6a0', '#3a2a00', '#ffe14a', 'shake'), cam: 'shake', sfx: { k: 'zap' } }),
+  F('riichi', 'magic', '魔法陣', 'R', '✡', '#b46bff', { bg: { k: 'radial', c: ['#3a1a6a88', 'transparent'] }, parts: [{ p: 'circle', c: '#c89bff' }], pt: { k: 'converge', c: '#c89bff', n: 60 }, word: w('serif', '#f0e0ff', '#2a0a4a', '#b46bff', 'rise'), sfx: { k: 'chime', notes: [0, 3, 7] } }),
+  F('riichi', 'neon', 'ネオン', 'R', '💡', '#ff4ad8', { bg: { k: 'linear', c: ['#0a0020cc', '#20004acc'] }, parts: [{ p: 'grid', c: '#ff4ad8' }, { p: 'pulse', c: '#4af0ff', at: 150 }], word: w('mono', '#ffffff', '#3a0040', '#ff4ad8', 'glitch'), sfx: { k: 'zap', notes: [0, 12] } }),
+  F('riichi', 'wave', '波濤', 'R', '🌊', '#4aa8ff', { bg: { k: 'linear', c: ['#0a2a5a88', '#1a5a9a88'] }, parts: [{ p: 'waves', c: '#a8e0ff' }], pt: { k: 'bubbles', n: 40 }, word: w('round', '#ffffff', '#0a2a5a', '#4aa8ff', 'rise'), sfx: { k: 'whoosh', notes: [-5, 0] } }),
+  F('riichi', 'hanabi', '大花火', 'R', '🎆', '#ff7ad9', { bg: { k: 'radial', c: ['#0a0a2acc', '#000000aa'] }, parts: [{ p: 'rings', c: '#ff7ad9', n: 3 }, { p: 'rings', c: '#ffe66b', n: 2, at: 250 }], pt: { k: 'burst', n: 110, rainbow: true }, word: w('round', '#ffffff', '#5a0a4a', '#ff7ad9', 'zoom'), sfx: { k: 'boom', notes: [0, 4, 7] } }),
+  F('riichi', 'tokei', '刻の歯車', 'SR', '🕰', '#e8c890', { bg: { k: 'radial', c: ['#3a2a1acc', '#00000088'] }, parts: [{ p: 'clock', c: '#e8c890' }, { p: 'gear', c: '#c8a870', n: 2, at: 200 }], pt: { k: 'clock', n: 20 }, word: w('serif', '#fff2d0', '#4a3010', '#e8c890', 'flip'), sfx: { k: 'bell', notes: [0, 12] } }),
+  F('riichi', 'jewel', '宝石箱', 'SR', '💎', '#53e0ff', { bg: { k: 'conic', c: ['#53e0ff33', '#ff7ad933', '#ffe66b33', '#53e0ff33'], a: 'spin' }, parts: [{ p: 'hexes', c: '#bff6ff' }, { p: 'glyph', c: '#53e0ff', g: '💎', m: 'pop' }], pt: { k: 'light', c: '#bff6ff', n: 50 }, word: w('serif', '#e8fbff', '#0a3a5a', '#53e0ff', 'zoom'), sfx: { k: 'glass', notes: [12, 16, 19] } }),
+  F('riichi', 'moon', '月影', 'SR', '🌙', '#d8d0ff', { bg: { k: 'vignette', c: ['#05061add', '#1a1a4a'] }, parts: [{ p: 'eclipse', c: '#d8d0ff' }, { p: 'meteor', c: '#ffffff', n: 4, at: 300 }], pt: { k: 'moon', n: 30 }, word: w('serif', '#ffffff', '#1a1040', '#d8d0ff', 'drop'), sfx: { k: 'chime', notes: [0, 7, 12] } }),
+  F('riichi', 'katana', '剣閃', 'SR', '⚔', '#e0e8f0', { bg: { k: 'stripes', c: ['#10141a99', '#1a2028aa'] }, parts: [{ p: 'slash', c: '#ffffff', n: 5 }, { p: 'flash', c: '#ffffff', at: 200 }], pt: { k: 'sparks', c: '#ffffff', n: 50 }, word: w('brush', '#ffffff', '#101418', '#a0c0ff', 'split'), cam: 'tilt', sfx: { k: 'impact', notes: [0, 7] } }),
+  F('riichi', 'cosmos', '星海', 'SSR', '🪐', '#9a7bff', { bg: { k: 'radial', c: ['#2a1a6aee', '#000000ee'], a: 'zoom' }, parts: [{ p: 'portal', c: '#9a7bff', c2: '#53e0ff' }, { p: 'orb', c: '#ffd0ff', at: 300 }], pt: { k: 'stars', n: 80 }, word: w('serif', '#ffffff', '#20104a', '#b08aff', 'zoom'), cam: 'dolly', sfx: { k: 'rise', notes: [0, 7, 12, 19] } }),
+  F('riichi', 'seraph', '天使の宣誓', 'SSR', '👼', '#fff2b0', { bg: { k: 'radial', c: ['#fffbe0cc', '#ffe6a055'] }, parts: [{ p: 'pillar', c: '#fff8d0' }, { p: 'glyph', c: '#fff2b0', g: '🪽', m: 'rise' }], pt: { k: 'feathers', n: 60 }, word: w('serif', '#ffffff', '#8a6a20', '#ffe680', 'rise'), sfx: { k: 'choir', notes: [0, 4, 7, 12] }, voice: '誓いを、ここに。リーチ。' }),
+  F('riichi', 'demon', '魔王の契約', 'SSR', '😈', '#b0204a', { bg: { k: 'vignette', c: ['#1a000aee', '#5a0a2a'], a: 'pulse' }, parts: [{ p: 'circle', c: '#ff2a5a' }, { p: 'glyph', c: '#b0204a', g: '😈', m: 'pulse', at: 200 }], pt: { k: 'shadow', n: 70 }, word: w('gothic', '#ffd0dc', '#2a0008', '#ff2a5a', 'glitch'), cam: 'shake', sfx: { k: 'drum', notes: [-12, -11] } }),
+  F('riichi', 'dragon', '昇竜', 'UR', '🐉', '#3ad08a', { bg: { k: 'linear', c: ['#062a1aee', '#0a4a2aee'], a: 'pan' }, parts: [{ p: 'glyph', c: '#3ad08a', g: '🐉', m: 'sweep' }, { p: 'bands', c: '#a0ffd0', at: 200 }, { p: 'rays', c: '#3ad08a', at: 500 }], pt: { k: 'embers', c: '#a0ffd0', n: 90 }, word: w('brush', '#eafff2', '#043a1a', '#3ad08a', 'slam'), cam: 'quake', sfx: { k: 'boom', notes: [-12, 0, 7] }, voice: '竜よ、目覚めよ。リーチ！' }),
+  F('riichi', 'phoenix', '鳳凰', 'UR', '🦅', '#ff8a3a', { bg: { k: 'radial', c: ['#ffcc66cc', '#5a1000ee'], a: 'pulse' }, parts: [{ p: 'pillar', c: '#ffb04a' }, { p: 'glyph', c: '#ff8a3a', g: '🦅', m: 'orbit', at: 150 }, { p: 'rings', c: '#ffe08a', n: 3, at: 450 }], pt: { k: 'embers', c: '#ffcc66', n: 110, rainbow: true }, word: w('serif', '#fff6e0', '#5a1000', '#ff8a3a', 'rise'), cam: 'zoom', sfx: { k: 'choir', notes: [0, 7, 12, 16] }, voice: '不死鳥の炎よ、勝利を照らせ。リーチ！' }),
+  F('riichi', 'genesis', '天地開闢', 'LR', '☯', '#ffffff', { bg: { k: 'conic', c: ['#000000ff', '#ffffffee', '#000000ff', '#ffffffee', '#000000ff'], a: 'spin' }, parts: [{ p: 'iris', c: '#000000' }, { p: 'glyph', c: '#ffffff', g: '☯', m: 'spin', at: 200 }, { p: 'mirror', c: '#ffe680', at: 450 }, { p: 'rays', c: '#ffe680', at: 700 }, { p: 'flash', c: '#ffffff', at: 1000 }], pt: { k: 'rainbow', n: 150, rainbow: true }, word: w('serif', '#ffffff', '#000000', '#ffe680', 'zoom'), cam: 'roll', sfx: { k: 'rise', notes: [-12, 0, 7, 12, 19, 24] }, voice: '天と地が分かたれ、勝負が始まる。リーチ。' }),
+
+  // ===================== 供託棒スキン =====================
+  S('ebony', '黒檀', 'N', '🪵', '#5a3a22', { pat: 'wood', body: ['#3a2416', '#6a4428'], mark: '#e0182b', anim: 'none' }),
+  S('sky', '空色ストライプ', 'N', '🩵', '#8acfff', { pat: 'stripes', body: ['#bfe6ff', '#ffffff'], mark: '#2a6ad8', anim: 'none' }),
+  S('leaf', '若葉ドット', 'N', '🍀', '#7ad87a', { pat: 'dots', body: ['#e8fbe0', '#5ac05a'], mark: '#2a8a3a', anim: 'none' }),
+  S('ichimatsu', '市松', 'N', '◼', '#2a6a4a', { pat: 'check', body: ['#1a5a3a', '#f0f0e8'], mark: '#e0182b', anim: 'none' }),
+  S('kingyo', '金魚', 'N', '🐟', '#ff6a4a', { pat: 'plain', body: ['#fff4ec', '#ffe0d0'], mark: '#ff6a4a', g: '🐟', anim: 'none' }),
+  S('neon', 'ネオン', 'R', '💡', '#ff4ad8', { pat: 'plain', body: ['#1a0030', '#2a0050'], mark: '#4af0ff', glow: '#ff4ad8', anim: 'pulse' }),
+  S('marble', '大理石', 'R', '🏛', '#d8d0c8', { pat: 'marble', body: ['#f4f0ea', '#b8b0a8'], mark: '#3a3a3a', anim: 'none' }),
+  S('seigaiha', '青海波', 'R', '🌊', '#2a5aa8', { pat: 'wave', body: ['#1a3a7a', '#8ab8ff'], mark: '#ffffff', anim: 'none' }),
+  S('circuit', '電子回路', 'R', '🔌', '#2ad8a0', { pat: 'circuit', body: ['#0a2a20', '#2ad8a0'], mark: '#e8fff6', glow: '#2ad8a0', anim: 'flow' }),
+  S('fubuki', '桜吹雪', 'R', '🌸', '#ffb7d0', { pat: 'dots', body: ['#fff0f6', '#ffb7d0'], mark: '#e04a8a', anim: 'sparkle' }),
+  S('gold', '黄金', 'SR', '🥇', '#ffd04a', { pat: 'gold', body: ['#b8860b', '#fff3b0'], mark: '#e0182b', anim: 'shine' }),
+  S('crystal', '水晶', 'SR', '🔮', '#bff0ff', { pat: 'crystal', body: ['#e8fbff', '#9ad8ff'], mark: '#4a8aff', anim: 'shine' }),
+  S('flame', '火焔', 'SR', '🔥', '#ff6a2a', { pat: 'flame', body: ['#ffde5a', '#ff3a1a'], mark: '#ffffff', glow: '#ff6a2a', anim: 'flicker' }),
+  S('frost', '氷華', 'SR', '❄', '#8adfff', { pat: 'stripes', body: ['#e0f8ff', '#a8dcff'], mark: '#ffffff', g: '❄', anim: 'shine' }),
+  S('galaxy', '銀河', 'SSR', '🌌', '#7a5aff', { pat: 'galaxy', body: ['#0a0630', '#5a2aa8'], mark: '#ffe680', anim: 'sparkle' }),
+  S('dragonscale', '竜鱗', 'SSR', '🐉', '#3ad08a', { pat: 'scale', body: ['#0a4a2a', '#3ad08a'], mark: '#ffe680', g: '🐉', anim: 'shine' }),
+  S('angel', '天使の羽', 'SSR', '🪽', '#fff2b0', { pat: 'gold', body: ['#fffbe8', '#ffe8a0'], mark: '#ffcc33', g: '🪽', glow: '#fff2b0', anim: 'pulse' }),
+  S('rainbow', '虹の架け橋', 'UR', '🌈', '#ff7ad9', { pat: 'rainbow', body: ['#ff4a4a', '#4a8aff'], mark: '#ffffff', glow: '#ffffff', anim: 'flow' }),
+  S('phoenix', '鳳凰の尾羽', 'UR', '🦅', '#ff8a3a', { pat: 'flame', body: ['#ffe08a', '#c81a1a'], mark: '#fff6e0', g: '🔥', glow: '#ff8a3a', anim: 'flow' }),
+  S('amaterasu', '天照', 'LR', '☀', '#ffe680', { pat: 'gold', body: ['#ff9a2a', '#fffbe0'], mark: '#ffffff', g: '☀', glow: '#ffe680', anim: 'sparkle' }),
 ];
 
 /** 重複時の演出ポイント（FP）と交換所の必要FP */
@@ -185,6 +252,8 @@ export function validateActionFx() {
     if (ids.has(f.id)) throw new Error(`duplicate fx id ${f.id}`);
     ids.add(f.id);
     if (!FX_CATEGORIES.includes(f.category)) throw new Error(`bad fx category ${f.id}`);
+    if ((f.category === 'stick') !== !!f.stick) throw new Error(`stick skin mismatch ${f.id}`);
+    if (f.stick && (!STICK_PATTERNS.includes(f.stick.pat) || !STICK_ANIMS.includes(f.stick.anim))) throw new Error(`bad stick skin ${f.id}`);
   }
   for (const c of FX_CATEGORIES) {
     const n = ACTION_FX.filter((f) => f.category === c && f.acquisition === 'gacha').length;
@@ -195,7 +264,7 @@ export function validateActionFx() {
   for (const c of FX_CATEGORIES) {
     const sig = new Set<string>();
     for (const f of ACTION_FX.filter((x) => x.category === c)) {
-      const s = JSON.stringify([f.recipe.parts.map((p) => [p.p, p.g ?? '', p.m ?? '']), f.recipe.pt?.k ?? '', f.recipe.word.m, f.recipe.word.f, f.recipe.bg.k]);
+      const s = fxSignature(f);
       if (sig.has(s)) throw new Error(`fx ${f.id} duplicates another design in ${c}`);
       sig.add(s);
     }

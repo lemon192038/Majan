@@ -5,7 +5,7 @@
  */
 import type { DB } from '../db/index.js';
 import { BANNERS, Banner, CHARACTERS, COSTUMES, RARITIES, Rarity } from './catalog.js';
-import { ACTION_FX, ActionFx, FX_CATEGORIES, FxCategory } from './actionfx.js';
+import { ACTION_FX, ActionFx, FX_CATEGORIES, FxCategory, STICK_ANIMS, STICK_PATTERNS, fxSignature } from './actionfx.js';
 import { GAME_COMPLETE_REWARD, GAME_REWARD_DAILY_CAP, INITIAL_CC, LOGIN_DAILY, RANK_BASE } from './progression.js';
 import { MAX_LEVEL, PERSONALITIES } from '@mc/ai';
 
@@ -64,6 +64,7 @@ export function poolOf(b: RuntimeBanner, r: Rarity): string[] {
 }
 
 // ---------------- 検証 ----------------
+const HEX = /^#[0-9a-fA-F]{3,8}$/;
 const isInt = (v: unknown, min = 0, max = 1e9) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const fail = (m: string): never => { throw Object.assign(new Error(m), { admin: true }); };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -117,6 +118,10 @@ export function validateFx(list: RuntimeFx[]) {
     const r = f.recipe;
     if (!r || !isInt(r.dur, 300, 6000) || !r.bg || !Array.isArray(r.bg.c) || !Array.isArray(r.parts) || r.parts.length > 10 || !r.word || !r.sfx) fail(`${f.id}: 演出データ（レシピ）が不正です`);
     for (const p of r.parts) if (!PARTS.has(p.p) || typeof p.c !== 'string') fail(`${f.id}: 部品 ${p.p} が不正です`);
+    if (f.category === 'stick') {
+      const k = f.stick;
+      if (!k || !STICK_PATTERNS.includes(k.pat) || !STICK_ANIMS.includes(k.anim) || !Array.isArray(k.body) || k.body.length !== 2 || !k.body.every((c) => HEX.test(c)) || !HEX.test(k.mark) || (k.glow !== undefined && !HEX.test(k.glow)) || (k.g !== undefined && (typeof k.g !== 'string' || k.g.length > 4))) fail(`${f.id}: 供託棒スキンのデータが不正です`);
+    } else if (f.stick) fail(`${f.id}: 供託棒以外にスキンデータは指定できません`);
     if (r.voice !== undefined && (typeof r.voice !== 'string' || r.voice.length > 60)) fail(`${f.id}: ボイスが不正です`);
   }
   for (const c of FX_CATEGORIES) {
@@ -127,7 +132,7 @@ export function validateFx(list: RuntimeFx[]) {
   for (const c of FX_CATEGORIES) {
     const sig = new Map<string, string>();
     for (const f of list.filter((x) => x.category === c)) {
-      const s = JSON.stringify([f.recipe.parts.map((p) => [p.p, p.g ?? '', p.m ?? '']), f.recipe.pt?.k ?? '', f.recipe.word.m, f.recipe.word.f, f.recipe.bg.k]);
+      const s = fxSignature(f);
       if (sig.has(s)) fail(`${f.id} は ${sig.get(s)} と色違いの同じ構成です。部品・文字の動きなどを変えてください`);
       sig.set(s, f.id);
     }
@@ -164,6 +169,12 @@ async function readKey<T>(db: DB, key: string): Promise<T | null> {
 }
 
 /** 起動後最初のリクエストで1回だけ読み込む。保存値が壊れていたら既定値のまま（ログに記録） */
+/** 保存済みの演出一覧に、保存後に追加されたカテゴリ（例: リーチ・供託棒）のカタログ分を補う（管理者の編集は保持） */
+export function withNewCategories(saved: RuntimeFx[]): RuntimeFx[] {
+  const have = new Set(saved.map((f) => f.category));
+  return [...saved, ...ACTION_FX.filter((f) => !have.has(f.category)).map((f) => ({ ...f, published: true }))];
+}
+
 export function ensureLoaded(db: DB): Promise<void> {
   state.loaded ??= (async () => {
     try {
@@ -173,7 +184,7 @@ export function ensureLoaded(db: DB): Promise<void> {
     try { const b = await readKey<RuntimeBanner[]>(db, 'banners'); if (b) { validateBanners(b); state.banners = b; } } catch (e) { console.error('banners load failed', (e as Error).message); }
     try {
       const f = await readKey<RuntimeFx[]>(db, 'actionfx');
-      if (f) { validateFx(f); state.fx = f; try { validateBanners(state.banners); } catch { /* 演出変更で排出対象が空になった場合は表示のみ（抽選時に拒否） */ } }
+      if (f) { const m = withNewCategories(f); validateFx(m); state.fx = m; try { validateBanners(state.banners); } catch { /* 演出変更で排出対象が空になった場合は表示のみ（抽選時に拒否） */ } }
     } catch (e) { console.error('actionfx load failed', (e as Error).message); }
   })();
   return state.loaded;
