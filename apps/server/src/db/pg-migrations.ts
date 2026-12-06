@@ -355,4 +355,19 @@ CREATE TABLE IF NOT EXISTS admin_animations (
 );
 `,
   },
+  {
+    id: 9,
+    name: 'enable_rls',
+    sql: `
+-- 多層防御: 全テーブルで RLS を有効化（ポリシーなし＝Supabase の anon/authenticated からは一切アクセス不可）。
+-- サーバーはテーブル所有者で接続するため影響を受けない（FORCE は付けない）。
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t.tablename);
+  END LOOP;
+END $$;
+`,
+  },
 ];
