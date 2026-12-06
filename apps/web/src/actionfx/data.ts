@@ -24,7 +24,7 @@ export interface FxRecipe {
   cut?: boolean;
   voice?: string;
 }
-export interface FxDef { id: string; name: string; category: FxCategory; rarity: Rarity; icon: string; color: string; recipe: FxRecipe; acquisition: 'default' | 'gacha'; version: string; stick?: StickSkin }
+export interface FxDef { id: string; name: string; category: FxCategory; rarity: Rarity; icon: string; color: string; recipe: FxRecipe; acquisition: 'default' | 'gacha'; version: string; stick?: StickSkin; pool?: string }
 
 /** カタログ未取得時でも必ず再生できる組み込みの標準演出 */
 const BUILTIN = (c: FxCategory): FxDef => ({

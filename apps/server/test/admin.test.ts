@@ -78,7 +78,7 @@ describe('管理API', () => {
     const d = await api('/api/admin/dashboard', { token: sup.token });
     expect(d.status).toBe(200);
     expect(d.data.users).toBeGreaterThanOrEqual(2);
-    expect(d.data.actionFx.total).toBe(147);
+    expect(d.data.actionFx.total).toBe(217);
     const s = await api('/api/admin/players?q=player_a', { token: sup.token });
     expect(s.data.rows[0].public_id).toBe(u.account.public_id);
     const det = await api(`/api/admin/players/${u.account.public_id}`, { token: sup.token });
@@ -167,8 +167,8 @@ describe('管理API', () => {
 
   it('リーチ演出・供託棒スキン: 検証（スキン不正・色違い拒否）と旧保存データへの新カテゴリ補完', async () => {
     const items = (await api('/api/admin/actionfx', { token: sup.token })).data.items as any[];
-    expect(items.filter((f) => f.category === 'riichi')).toHaveLength(21);
-    expect(items.filter((f) => f.category === 'stick')).toHaveLength(21);
+    expect(items.filter((f) => f.category === 'riichi')).toHaveLength(31);
+    expect(items.filter((f) => f.category === 'stick')).toHaveLength(31);
     const gold = items.find((f) => f.id === 'fx_stick_gold');
     const bad = { ...gold, id: 'fx_stick_bad', stick: { ...gold.stick, pat: 'unknown' } };
     let r = await api('/api/admin/actionfx', { method: 'PUT', token: sup.token, body: { items: [...items, bad], reason: 'x' } });
@@ -182,8 +182,19 @@ describe('管理API', () => {
     const { withNewCategories, validateFx } = await import('../src/config/runtime.js');
     const old = items.filter((f) => f.category !== 'riichi' && f.category !== 'stick');
     const merged = withNewCategories(old);
-    expect(merged.filter((f) => f.category === 'stick')).toHaveLength(21);
+    expect(merged.filter((f) => f.category === 'stick')).toHaveLength(31);
     expect(() => validateFx(merged)).not.toThrow();
+    // 期間限定プールが無い旧保存データにも、限定演出が補われる（恒常分は重複追加しない）
+    const noLimited = items.filter((f) => !f.pool);
+    const m2 = withNewCategories(noLimited);
+    expect(m2).toHaveLength(items.length);
+    expect(m2.filter((f) => f.pool === 'shingeki')).toHaveLength(70);
+    // 保存済みのガチャ一覧に新しい期間限定ガチャが補われる（既存ガチャは再追加しない）
+    const { withNewBanners } = await import('../src/config/runtime.js');
+    const { BANNERS } = await import('../src/config/catalog.js');
+    const nb = withNewBanners(BANNERS.filter((b) => b.id !== 'shingeki' && b.id !== 'costume') as any);
+    expect(nb.map((b) => b.id)).toContain('shingeki');
+    expect(nb.map((b) => b.id)).not.toContain('costume');
     // 標準供託棒は削除できない
     expect((await api('/api/admin/actionfx', { method: 'PUT', token: sup.token, body: { items: items.filter((f) => f.id !== 'fx_stick_std'), reason: 'x' } })).status).toBe(400);
   });

@@ -29,21 +29,31 @@ export function ActionFxScreen() {
   const load = () => Promise.all([call(api('/api/actionfx')).then((s) => s && setSt(s)), call(api('/api/gacha/state')).then((s) => s && setGstate(s))]);
   useEffect(() => { void load(); }, []);
   useEffect(() => { if (tab === 'history') void call(api('/api/actionfx/history')).then((h) => h && setHist(h)); }, [tab]);
-  const banner = cat?.banners?.find((b: any) => b.id === 'actionfx');
+  const fxBanners: any[] = (cat?.banners ?? []).filter((b: any) => b.kind === 'actionfx');
+  const [bid, setBid] = useState<string>('');
+  const banner = fxBanners.find((b) => b.id === bid) ?? fxBanners.find((b) => b.id === 'actionfx') ?? fxBanners[0];
   if (!st || !banner || !gstate) return <div class="page">読み込み中…</div>;
   const owned = new Set<string>(st.owned);
   const isOwned = (f: FxDef) => f.acquisition === 'default' || owned.has(f.id);
   const list = fxList();
   const inCat = (c: FxCategory) => list.filter((f) => f.category === c).sort((a, b) => (a.acquisition === 'default' ? -1 : b.acquisition === 'default' ? 1 : RAR.indexOf(a.rarity) - RAR.indexOf(b.rarity)));
   const gachaTotal = list.filter((f) => f.acquisition === 'gacha');
+  const poolOf = (f: FxDef) => f.pool ?? 'actionfx';
+  const bannerItems = gachaTotal.filter((f) => poolOf(f) === banner.pool);
+  const bannerOwned = bannerItems.filter((f) => owned.has(f.id)).length;
+  const perCat = Math.round(bannerItems.length / FX_CATEGORIES.length);
+  const pity = st.pools?.[banner.pool] ?? { sinceLr: 0, sinceUr: 0 };
+  const limited = banner.pool !== 'actionfx';
+  /** 交換所: 期間限定の演出はそのガチャの開催中のみ */
+  const exchangeable = (f: FxDef) => poolOf(f) === 'actionfx' || fxBanners.some((b) => b.pool === poolOf(f));
   const ownedCount = gachaTotal.filter((f) => owned.has(f.id)).length;
-  const freeUsed = gstate.freeUsed.includes('actionfx');
+  const freeUsed = !banner.freeDaily || gstate.freeUsed.includes(banner.id);
 
   const pull = (count: 1 | 10, free = false) => {
     if (busy || gacha) return;
     GachaAudioManager.unlock();
     setBusy(true);
-    setGacha({ bannerId: 'actionfx', count, free, key: newKey() });
+    setGacha({ bannerId: banner.id, count, free, key: newKey() });
   };
   const equip = async (f: FxDef) => {
     const r = await call(api('/api/actionfx/equip', { category: f.category, itemId: f.id }));
@@ -80,23 +90,27 @@ export function ActionFxScreen() {
 
       {tab === 'gacha' && pending && !gacha && <div class="panel g-pending"><b>受け取っていない募集結果があります</b><p class="muted">結果はサーバーで保護されています。</p><button class="btn primary" onClick={() => { GachaAudioManager.unlock(); setBusy(true); setGacha({ bannerId: pending.bannerId, count: pending.count, free: pending.free, key: pending.key }); }}>結果を表示</button></div>}
       {tab === 'gacha' && (
-        <div class="panel afx-banner">
+        <>
+        {fxBanners.length > 1 && <div class="row afx-banner-tabs" style={{ marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>{fxBanners.map((b) => <button class={`btn small ${b.id === banner.id ? 'primary' : ''}`} onClick={() => setBid(b.id)}>{b.name}{b.endAt && <span class="chip warn" style={{ marginLeft: 6 }}>期間限定</span>}</button>)}</div>}
+        <div class={`panel afx-banner ${limited ? 'afx-limited' : ''}`} data-banner={banner.id}>
           <div class="row"><h2 style={{ margin: 0 }}>{banner.name}</h2><span class="spacer" /><button class="btn small" onClick={() => setRates(true)}>提供割合</button></div>
-          <p class="muted">全{gachaTotal.length}種（各カテゴリ20種）／ 所持 {ownedCount}/{gachaTotal.length} ／ 10回募集の最後の1枠はSR以上確定</p>
-          <p class="muted">天井: UR以上 {banner.pity.ur}回（あと{banner.pity.ur - st.pity.sinceUr}回）／ LR {banner.pity.lr}回（あと{banner.pity.lr - st.pity.sinceLr}回）。重複した演出は演出P（N{cat.actionFx.dupPoints.N} / R{cat.actionFx.dupPoints.R} / SR{cat.actionFx.dupPoints.SR} / SSR{cat.actionFx.dupPoints.SSR} / UR{cat.actionFx.dupPoints.UR} / LR{cat.actionFx.dupPoints.LR}）に変換されます。</p>
-          <div class="afx-showcase">{RAR.map((r) => { const f = gachaTotal.find((x) => x.rarity === r); return f ? <button class="afx-mini" onClick={() => setPreview(f)}><FxIcon fx={f} size={44} /><span class={`rar ${r}`}>{r}</span></button> : null; })}</div>
+          {banner.endAt && <p class="afx-period">開催期間: 〜 {banner.endAt.replace(/-/g, '/')} 23:59（日本時間）。期間終了後は募集・交換できません（入手済みの演出は引き続き使えます）。</p>}
+          <p class="muted">全{bannerItems.length}種（各カテゴリ{perCat}種）／ 所持 {bannerOwned}/{bannerItems.length} ／ 10回募集の最後の1枠はSR以上確定</p>
+          <p class="muted">天井: UR以上 {banner.pity.ur}回（あと{banner.pity.ur - pity.sinceUr}回）{banner.pity.lr ? <>／ LR {banner.pity.lr}回（あと{banner.pity.lr - pity.sinceLr}回）</> : null}。重複した演出は演出P（N{cat.actionFx.dupPoints.N} / R{cat.actionFx.dupPoints.R} / SR{cat.actionFx.dupPoints.SR} / SSR{cat.actionFx.dupPoints.SSR} / UR{cat.actionFx.dupPoints.UR} / LR{cat.actionFx.dupPoints.LR}）に変換されます。</p>
+          <div class="afx-showcase">{RAR.map((r) => { const f = bannerItems.find((x) => x.rarity === r); return f ? <button class="afx-mini" onClick={() => setPreview(f)}><FxIcon fx={f} size={44} /><span class={`rar ${r}`}>{r}</span></button> : null; })}</div>
           <div class="row">
-            <button class="btn primary" disabled={busy || freeUsed} onClick={() => pull(1, true)}>{freeUsed ? '本日の無料募集済み' : '無料で1回募集'}</button>
+            {banner.freeDaily && <button class="btn primary" disabled={busy || freeUsed} onClick={() => pull(1, true)}>{freeUsed ? '本日の無料募集済み' : '無料で1回募集'}</button>}
             <button class="btn" disabled={busy} onClick={() => setConfirm({ label: `${banner.costSingle} CC で1回募集しますか？`, run: () => pull(1) })}>1回募集 {banner.costSingle} CC</button>
             <button class="btn primary" disabled={busy} onClick={() => setConfirm({ label: `${banner.costTen} CC で10回募集しますか？`, run: () => pull(10) })}>10回募集 {banner.costTen} CC</button>
           </div>
         </div>
+        </>
       )}
 
       {(tab === 'book' || tab === 'equip' || tab === 'exchange') && (
         <div class="row" style={{ marginBottom: 8 }}>
           <Seg value={fcat} options={FX_CATEGORIES.map((c) => [c, FX_WORD[c]] as [FxCategory, string])} onChange={setFcat} />
-          {tab === 'book' && <span class="muted">　{FX_WORD[fcat]}: {inCat(fcat).filter((f) => f.acquisition === 'gacha' && owned.has(f.id)).length}/20 ／ 全体 {ownedCount}/{gachaTotal.length}</span>}
+          {tab === 'book' && <span class="muted">　{FX_WORD[fcat]}: {inCat(fcat).filter((f) => f.acquisition === 'gacha' && owned.has(f.id)).length}/{inCat(fcat).filter((f) => f.acquisition === 'gacha').length} ／ 全体 {ownedCount}/{gachaTotal.length}</span>}
         </div>
       )}
       {tab === 'book' && <div class="panel">{grid(inCat(fcat), setPreview)}</div>}
@@ -112,7 +126,7 @@ export function ActionFxScreen() {
       {tab === 'exchange' && (
         <div class="panel"><h2>演出P交換所</h2>
           <p class="muted">所持 演出P {st.fp.toLocaleString()}。必要P: N{cat.actionFx.exchange.N} / R{cat.actionFx.exchange.R} / SR{cat.actionFx.exchange.SR} / SSR{cat.actionFx.exchange.SSR} / UR{cat.actionFx.exchange.UR} / LR{cat.actionFx.exchange.LR}</p>
-          {grid(inCat(fcat).filter((f) => f.acquisition === 'gacha' && !owned.has(f.id)), setPreview, (f) => <span class={`btn small ${st.fp < cat.actionFx.exchange[f.rarity] ? 'disabled' : ''}`} role="button" onClick={(e) => { e.stopPropagation(); if (st.fp >= cat.actionFx.exchange[f.rarity]) exchange(f); }}>{cat.actionFx.exchange[f.rarity]} P</span>)}
+          {grid(inCat(fcat).filter((f) => f.acquisition === 'gacha' && !owned.has(f.id) && exchangeable(f)), setPreview, (f) => <span class={`btn small ${st.fp < cat.actionFx.exchange[f.rarity] ? 'disabled' : ''}`} role="button" onClick={(e) => { e.stopPropagation(); if (st.fp >= cat.actionFx.exchange[f.rarity]) exchange(f); }}>{cat.actionFx.exchange[f.rarity]} P</span>)}
         </div>
       )}
       {tab === 'history' && (
@@ -128,7 +142,7 @@ export function ActionFxScreen() {
       {preview && (
         <Modal title={`${fxKindLabel(preview.category)}：${isOwned(preview) ? preview.name : '？？？'}`} onClose={() => setPreview(null)}>
           <FxPreview fx={preview} />
-          <p><span class={`rar ${preview.rarity}`}>{preview.acquisition === 'default' ? '標準' : preview.rarity}</span>　入手: {preview.acquisition === 'default' ? '初期所持' : 'アクション演出募集・演出P交換所'}　<span class="muted">v{preview.version}</span></p>
+          <p><span class={`rar ${preview.rarity}`}>{preview.acquisition === 'default' ? '標準' : preview.rarity}</span>　入手: {preview.acquisition === 'default' ? '初期所持' : poolOf(preview) === 'actionfx' ? 'アクション演出募集・演出P交換所' : `${(cat.banners.find((b: any) => b.pool === poolOf(preview))?.name ?? '期間限定ガチャ')}（期間限定）・開催中の演出P交換所`}　<span class="muted">v{preview.version}</span></p>
           {!isOwned(preview) && <p class="muted">未所持の演出もプレビューできます（装備は所持後）。</p>}
           {isOwned(preview) && st.loadout[preview.category] !== preview.id && <button class="btn primary" onClick={() => { void equip(preview); setPreview(null); }}>この演出を装備</button>}
         </Modal>

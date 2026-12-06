@@ -19,6 +19,8 @@ export function stickBg(k: StickSkin): string {
     case 'flame': return `radial-gradient(ellipse at 30% 100%, ${a} 0 20%, transparent 50%), radial-gradient(ellipse at 75% 100%, ${a} 0 18%, transparent 48%), linear-gradient(0deg, ${b}, ${a})`;
     case 'galaxy': return `radial-gradient(circle at 15% 40%, #fff 0 1px, transparent 2px), radial-gradient(circle at 38% 70%, #fff 0 1px, transparent 2px), radial-gradient(circle at 62% 30%, #ffe680 0 1px, transparent 2px), radial-gradient(circle at 86% 60%, #fff 0 1px, transparent 2px), linear-gradient(90deg, ${a}, ${b} 50%, ${a})`;
     case 'scale': return `radial-gradient(circle at 50% 0, ${b} 0 36%, ${a} 40% 58%, transparent 62%) 0 0 / 7% 100%, ${a}`;
+    case 'brick': return `linear-gradient(0deg, transparent 46%, ${b} 46% 54%, transparent 54%), linear-gradient(90deg, transparent 0 10.5%, ${b} 10.5% 12%, transparent 12%) 0 0 / 22% 50%, linear-gradient(90deg, transparent 0 21.5%, ${b} 21.5% 23%, transparent 23%) 0 100% / 22% 50% repeat-x, ${a}`;
+    case 'bone': return `radial-gradient(circle at 4% 30%, ${a} 0 9%, transparent 10%), radial-gradient(circle at 4% 70%, ${a} 0 9%, transparent 10%), radial-gradient(circle at 96% 30%, ${a} 0 9%, transparent 10%), radial-gradient(circle at 96% 70%, ${a} 0 9%, transparent 10%), linear-gradient(180deg, ${b}, ${a} 30% 70%, ${b})`;
     case 'rainbow': return 'linear-gradient(90deg, #ff4a4a, #ffb84a, #fff04a, #4ad86a, #4a8aff, #a04aff)';
     default: return `linear-gradient(180deg, ${a}, ${b})`;
   }

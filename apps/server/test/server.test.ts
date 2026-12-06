@@ -171,15 +171,23 @@ describe('アクション演出（D-054）', () => {
   it('カタログ: 7カテゴリ（リーチ・供託棒含む）×20種・標準7種・確率合計100%', async () => {
     const cat = await api('/api/catalog');
     const items = cat.data.actionFx.items as { id: string; category: string; rarity: string; acquisition: string; recipe: { dur: number; parts: unknown[] } }[];
-    expect(items.filter((x) => x.acquisition === 'gacha')).toHaveLength(140);
+    expect(items.filter((x) => x.acquisition === 'gacha')).toHaveLength(210);
     for (const c of ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick']) {
-      expect(items.filter((x) => x.category === c && x.acquisition === 'gacha')).toHaveLength(20);
+      expect(items.filter((x) => x.category === c && x.acquisition === 'gacha' && !(x as any).pool)).toHaveLength(20);
+      expect(items.filter((x) => x.category === c && (x as any).pool === 'shingeki')).toHaveLength(10);
       expect(items.find((x) => x.id === `fx_${c}_std`)?.acquisition).toBe('default');
     }
     const b = cat.data.banners.find((x: { id: string }) => x.id === 'actionfx');
     const sum = b.items.reduce((a: number, x: { rate: number }) => a + x.rate, 0);
     expect(sum).toBeCloseTo(100, 6);
     expect(b.items).toHaveLength(140);
+    // 期間限定「進撃ガチャ（演出）」: 限定プールのみ・LRなし・確率合計100%・2027-01-01（日本時間）まで
+    const sg = cat.data.banners.find((x: { id: string }) => x.id === 'shingeki');
+    expect(sg.name).toBe('進撃ガチャ（演出）');
+    expect(sg.endAt).toBe('2027-01-01');
+    expect(sg.items).toHaveLength(70);
+    expect(sg.items.every((x: { itemId: string }) => x.itemId.includes('_sg_'))).toBe(true);
+    expect(sg.items.reduce((a: number, x: { rate: number }) => a + x.rate, 0)).toBeCloseTo(100, 6);
     // 供託棒スキンは全てスキンデータを持つ
     for (const x of items.filter((y) => y.category === 'stick')) expect((x as any).stick?.body).toHaveLength(2);
   });
@@ -232,6 +240,21 @@ describe('アクション演出（D-054）', () => {
     expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'riichi', itemId: 'fx_stick_amaterasu' } })).status).toBe(400);
     expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'stick', itemId: 'fx_stick_amaterasu' } })).status).toBe(200);
     expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'riichi', itemId: 'fx_riichi_genesis' } })).status).toBe(200);
+    // 期間限定「進撃ガチャ（演出）」: 限定演出のみ排出・無料募集なし・独立した天井プール・装備可能
+    await db.prepare("INSERT INTO currency_ledger (account_id, currency, amount, balance_after, transaction_type, created_at) VALUES (?, 'CC', 3000, ?, 'test', ?)").run(id, (await balance(db, id, 'CC')) + 3000, Date.now());
+    const sp = await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'shingeki', count: 10 } });
+    expect(sp.status).toBe(200);
+    expect(sp.data.results).toHaveLength(10);
+    for (const x of sp.data.results) expect(x.itemId).toMatch(/^fx_[a-z]+_sg_/);
+    expect((await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'shingeki', count: 1, free: true } })).status).not.toBe(200);
+    const fs = await api('/api/actionfx', { token: u.token });
+    expect(fs.data.pools.shingeki.total).toBe(10);
+    const got = sp.data.results[0].itemId as string;
+    const gotCat = got.split('_')[1];
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: gotCat, itemId: got } })).status).toBe(200);
+    expect((await api('/api/actionfx/history', { token: u.token })).data.some((h: { bannerId: string }) => h.bannerId === 'shingeki')).toBe(true);
+    // 以降のスナップショット検証用に装備を戻す
+    for (const [c, it] of [['riichi', 'fx_riichi_genesis'], ['stick', 'fx_stick_amaterasu'], ['ron', lr]]) expect((await api('/api/actionfx/equip', { token: u.token, body: { category: c, itemId: it } })).status).toBe(200);
     expect(await verifyLedger(db, id)).toBe(true);
     // 対局開始時のスナップショット: 自分の装備が配信され、途中変更は反映されない
     const c = await connect(u.token);

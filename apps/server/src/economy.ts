@@ -5,7 +5,7 @@ import {
 } from './config/catalog.js';
 import { MISSIONS, MissionDef, MissionEvent, loginBonusFor } from './config/progression.js';
 import { MSG, err, jstDateKey, jstWeekKey } from './util.js';
-import { FX_CATEGORIES, FX_DUP_POINTS, FX_EXCHANGE_COST, FxCategory, defaultFx } from './config/actionfx.js';
+import { FX_CATEGORIES, FX_DUP_POINTS, FX_EXCHANGE_COST, FxCategory, defaultFx, fxPool } from './config/actionfx.js';
 import { bannerOpen, banners, fxFind, fxItems, poolOf, settings, RuntimeBanner } from './config/runtime.js';
 const fxById = fxFind;
 
@@ -346,6 +346,8 @@ export async function equipFx(db: DB, accountId: number, category: string, itemI
 export async function exchangeFx(db: DB, accountId: number, itemId: string) {
   const f = fxById(itemId);
   if (!f || f.acquisition !== 'gacha' || f.published === false) throw err(404, 'not_found', MSG.notFound);
+  // 期間限定ガチャの演出は、そのガチャの開催期間中のみ交換可能
+  if (fxPool(f) !== 'actionfx' && !banners().some((b) => b.kind === 'actionfx' && b.pool === fxPool(f) && bannerOpen(b))) throw err(400, 'closed', 'この演出の交換期間は終了しました。');
   return tx(db, async () => {
     if (await ownsItem(db, accountId, 'actionfx', f.id)) throw err(409, 'owned', 'すでに所持しています。');
     await post(db, accountId, 'FP', -FX_EXCHANGE_COST[f.rarity], 'fx_exchange', f.id, null);
@@ -356,8 +358,9 @@ export async function exchangeFx(db: DB, accountId: number, itemId: string) {
 
 /** 演出ガチャの履歴（直近） */
 export async function fxGachaHistory(db: DB, accountId: number, limit = 30) {
-  const rows = await db.prepare("SELECT result_items, pull_count, cost, created_at FROM gacha_history WHERE account_id = ? AND banner_id = 'actionfx' ORDER BY id DESC LIMIT ?").all(accountId, limit) as { result_items: string; pull_count: number; cost: number; created_at: number }[];
-  return rows.map((r) => ({ results: JSON.parse(r.result_items) as PullResult[], count: Number(r.pull_count), cost: Number(r.cost), at: Number(r.created_at) }));
+  const ids = [...new Set(['actionfx', ...banners().filter((b) => b.kind === 'actionfx').map((b) => b.id)])];
+  const rows = await db.prepare(`SELECT banner_id, result_items, pull_count, cost, created_at FROM gacha_history WHERE account_id = ? AND banner_id IN (${ids.map(() => '?').join(',')}) ORDER BY id DESC LIMIT ?`).all(accountId, ...ids, limit) as { banner_id: string; result_items: string; pull_count: number; cost: number; created_at: number }[];
+  return rows.map((r) => ({ bannerId: r.banner_id, results: JSON.parse(r.result_items) as PullResult[], count: Number(r.pull_count), cost: Number(r.cost), at: Number(r.created_at) }));
 }
 
 export async function fxState(db: DB, accountId: number) {
@@ -367,5 +370,5 @@ export async function fxState(db: DB, accountId: number) {
     balances(db, accountId),
     db.prepare("SELECT since_lr, since_ur, total FROM gacha_state WHERE account_id = ? AND pool = 'actionfx'").get(accountId) as Promise<{ since_lr: number; since_ur: number; total: number } | undefined>,
   ]);
-  return { loadout, owned: owned.map((o) => o.item_id), fp, pity: { sinceLr: Number(pity?.since_lr ?? 0), sinceUr: Number(pity?.since_ur ?? 0), total: Number(pity?.total ?? 0) }, total: fxItems().filter((f) => f.acquisition === 'gacha' && f.published !== false).length };
+  return { loadout, owned: owned.map((o) => o.item_id), fp, pity: { sinceLr: Number(pity?.since_lr ?? 0), sinceUr: Number(pity?.since_ur ?? 0), total: Number(pity?.total ?? 0) }, pools: Object.fromEntries((await db.prepare("SELECT pool, since_lr, since_ur, total FROM gacha_state WHERE account_id = ?").all(accountId) as { pool: string; since_lr: number; since_ur: number; total: number }[]).map((p) => [p.pool, { sinceLr: Number(p.since_lr), sinceUr: Number(p.since_ur), total: Number(p.total) }])), total: fxItems().filter((f) => f.acquisition === 'gacha' && f.published !== false).length };
 }

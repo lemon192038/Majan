@@ -1,4 +1,4 @@
-import { ACTION_FX, validateActionFx } from './actionfx.js';
+import { ACTION_FX, fxPool, validateActionFx } from './actionfx.js';
 /** キャラクター・衣装・装飾・ガチャ・ショップの設定。対局性能には一切影響しない。 */
 
 export type Rarity = 'N' | 'R' | 'SR' | 'SSR' | 'UR' | 'LR';
@@ -172,6 +172,13 @@ export const BANNERS: Banner[] = [
     guaranteedRates: { LR: 2.0, UR: 8.0, SSR: 30.0, SR: 60.0 },
     pity: { lr: 200, ur: 100 }, costSingle: 150, costTen: 1500, freeDaily: true,
   },
+  {
+    // 期間限定「巨人と城塞」演出ガチャ（オリジナル意匠・装飾のみ）。D-058。期間は日本時間の日付で判定（終了日当日まで）
+    id: 'shingeki', name: '進撃ガチャ（演出）', kind: 'actionfx', pool: 'shingeki', status: 'open', startAt: '2026-12-06', endAt: '2027-01-01',
+    rates: { UR: 3.0, SSR: 9.0, SR: 23.0, R: 35.0, N: 30.0 },
+    guaranteedRates: { UR: 10.0, SSR: 30.0, SR: 60.0 },
+    pity: { ur: 100 }, costSingle: 150, costTen: 1500, freeDaily: false,
+  },
 ];
 
 export function validateCatalog() {
@@ -188,7 +195,7 @@ export function validateCatalog() {
 
 export function poolItems(b: Banner, r: Rarity): string[] {
   if (b.kind === 'character') return CHARACTERS.filter((c) => c.rarity === r && c.acquisition === 'gacha').map((c) => c.id);
-  if (b.kind === 'actionfx') return ACTION_FX.filter((f) => f.rarity === r && f.acquisition === 'gacha').map((f) => f.id);
+  if (b.kind === 'actionfx') return ACTION_FX.filter((f) => f.rarity === r && f.acquisition === 'gacha' && fxPool(f) === b.pool).map((f) => f.id);
   return COSTUMES.filter((c) => c.rarity === r && c.acquisition === 'gacha').map((c) => c.id);
 }
 

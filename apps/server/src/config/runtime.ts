@@ -5,7 +5,7 @@
  */
 import type { DB } from '../db/index.js';
 import { BANNERS, Banner, CHARACTERS, COSTUMES, RARITIES, Rarity } from './catalog.js';
-import { ACTION_FX, ActionFx, FX_CATEGORIES, FxCategory, STICK_ANIMS, STICK_PATTERNS, fxSignature } from './actionfx.js';
+import { ACTION_FX, ActionFx, FX_CATEGORIES, FxCategory, STICK_ANIMS, STICK_PATTERNS, fxPool, fxSignature } from './actionfx.js';
 import { GAME_COMPLETE_REWARD, GAME_REWARD_DAILY_CAP, INITIAL_CC, LOGIN_DAILY, RANK_BASE } from './progression.js';
 import { MAX_LEVEL, PERSONALITIES } from '@mc/ai';
 
@@ -59,7 +59,7 @@ export function poolOf(b: RuntimeBanner, r: Rarity): string[] {
     return b.items.filter((id) => fromList(id) === r);
   }
   if (b.kind === 'character') return CHARACTERS.filter((c) => c.rarity === r && c.acquisition === 'gacha').map((c) => c.id);
-  if (b.kind === 'actionfx') return state.fx.filter((f) => f.rarity === r && fxInPool(f)).map((f) => f.id);
+  if (b.kind === 'actionfx') return state.fx.filter((f) => f.rarity === r && fxInPool(f) && fxPool(f) === b.pool).map((f) => f.id);
   return COSTUMES.filter((c) => c.rarity === r && c.acquisition === 'gacha').map((c) => c.id);
 }
 
@@ -114,6 +114,7 @@ export function validateFx(list: RuntimeFx[]) {
     if (typeof f.name !== 'string' || !f.name || f.name.length > 30) fail(`${f.id}: 名前が不正です`);
     if (typeof f.icon !== 'string' || f.icon.length > 8 || typeof f.color !== 'string' || !/^#[0-9a-fA-F]{3,8}$/.test(f.color)) fail(`${f.id}: アイコン・色が不正です`);
     if (!['default', 'gacha'].includes(f.acquisition)) fail(`${f.id}: 入手方法が不正です`);
+    if (f.pool !== undefined && (typeof f.pool !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(f.pool))) fail(`${f.id}: ガチャプールIDが不正です`);
     if ((f.from && !DATE.test(f.from)) || (f.until && !DATE.test(f.until))) fail(`${f.id}: 期間の日付が不正です`);
     const r = f.recipe;
     if (!r || !isInt(r.dur, 300, 6000) || !r.bg || !Array.isArray(r.bg.c) || !Array.isArray(r.parts) || r.parts.length > 10 || !r.word || !r.sfx) fail(`${f.id}: 演出データ（レシピ）が不正です`);
@@ -170,10 +171,21 @@ async function readKey<T>(db: DB, key: string): Promise<T | null> {
 
 /** 起動後最初のリクエストで1回だけ読み込む。保存値が壊れていたら既定値のまま（ログに記録） */
 /** 保存済みの演出一覧に、保存後に追加されたカテゴリ（例: リーチ・供託棒）のカタログ分を補う（管理者の編集は保持） */
+/** 保存済みの演出一覧に、未登録の「カテゴリ×プール」の演出を追記（新カテゴリ・新しい期間限定ガチャの追加時） */
 export function withNewCategories(saved: RuntimeFx[]): RuntimeFx[] {
-  const have = new Set(saved.map((f) => f.category));
-  return [...saved, ...ACTION_FX.filter((f) => !have.has(f.category)).map((f) => ({ ...f, published: true }))];
+  const key = (f: { category: string; pool?: string }) => `${f.category}|${fxPool(f)}`;
+  const have = new Set(saved.map(key));
+  const ids = new Set(saved.map((f) => f.id));
+  return [...saved, ...ACTION_FX.filter((f) => !have.has(key(f)) && !ids.has(f.id)).map((f) => ({ ...f, published: true }))];
 }
+
+/** 保存済みのガチャ一覧に、カタログへ新しく追加されたガチャを追記（保存後に追加された期間限定ガチャ用） */
+export function withNewBanners(saved: RuntimeBanner[]): RuntimeBanner[] {
+  const ids = new Set(saved.map((b) => b.id));
+  return [...saved, ...BANNERS.filter((b) => !ids.has(b.id) && !KNOWN_BANNERS_AT_RELEASE.has(b.id)).map((b) => ({ ...b, visible: true }))];
+}
+/** 管理者が削除できる既存ガチャ（再追加しない）。新しく追加したガチャだけを自動追記する */
+const KNOWN_BANNERS_AT_RELEASE = new Set(['standard', 'costume', 'actionfx']);
 
 export function ensureLoaded(db: DB): Promise<void> {
   state.loaded ??= (async () => {
@@ -181,7 +193,7 @@ export function ensureLoaded(db: DB): Promise<void> {
       const s = await readKey<Partial<GameSettings>>(db, 'settings');
       if (s) { const m = mergeSettings(s); validateSettings(m); state.settings = m; }
     } catch (e) { console.error('settings load failed', (e as Error).message); }
-    try { const b = await readKey<RuntimeBanner[]>(db, 'banners'); if (b) { validateBanners(b); state.banners = b; } } catch (e) { console.error('banners load failed', (e as Error).message); }
+    try { const b = await readKey<RuntimeBanner[]>(db, 'banners'); if (b) { const m = withNewBanners(b); validateBanners(m); state.banners = m; } } catch (e) { console.error('banners load failed', (e as Error).message); }
     try {
       const f = await readKey<RuntimeFx[]>(db, 'actionfx');
       if (f) { const m = withNewCategories(f); validateFx(m); state.fx = m; try { validateBanners(state.banners); } catch { /* 演出変更で排出対象が空になった場合は表示のみ（抽選時に拒否） */ } }

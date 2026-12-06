@@ -811,3 +811,6 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .stick-stage .stick-skin.drop { animation: stick-in .5s cubic-bezier(.2, 1.4, .4, 1); }
 .stick-stage .ss-tile { position: absolute; bottom: 14px; color: #fff8; font-size: 12px; }
 .afx-reveal-stage .stick-stage { height: 100%; background: transparent; box-shadow: none; }
+/* 期間限定の演出ガチャ（D-058） */
+.afx-limited { background: linear-gradient(135deg, #3a2414, #1a1428 60%, #2a0e0e); border-color: #c8904a; }
+.afx-period { margin: 6px 0; padding: 6px 10px; border-radius: 8px; background: #c8904a22; color: #ffd9a0; font-weight: 600; font-size: .9em; }

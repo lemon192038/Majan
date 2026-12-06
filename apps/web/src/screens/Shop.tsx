@@ -46,7 +46,7 @@ export function Shop() {
       </div>
       <p class="muted">CC（クロニクルコイン）はプレイで獲得する唯一の通貨です。現金での購入・換金・譲渡はできません。</p>
       {tab === 'gacha' && pending && !gacha && <div class="panel g-pending"><b>受け取っていない募集結果があります</b><p class="muted">通信の切断などで表示できなかった募集です。結果はサーバーで保護されています。</p><button class="btn primary" onClick={resume}>結果を表示</button></div>}
-      {tab === 'gacha' && <div class="panel afx-link" style={{ background: 'linear-gradient(135deg,#5a1a3a,#2a1a5c)' }}><div class="row"><div><h2 style={{ margin: 0 }}>アクション演出募集</h2><p class="muted" style={{ margin: '4px 0 0' }}>ポン・チー・カン・ツモ・ロン・リーチの演出と供託棒スキン（全140種）。図鑑・装備・交換所もこちら。</p></div><span class="spacer" /><button class="btn primary" onClick={() => go('/actionfx')}>開く</button></div></div>}
+      {tab === 'gacha' && <div class="panel afx-link" style={{ background: 'linear-gradient(135deg,#5a1a3a,#2a1a5c)' }}><div class="row"><div><h2 style={{ margin: 0 }}>アクション演出募集</h2><p class="muted" style={{ margin: '4px 0 0' }}>ポン・チー・カン・ツモ・ロン・リーチの演出と供託棒スキン（全140種）。図鑑・装備・交換所もこちら。</p>{cat.banners.some((b: any) => b.kind === 'actionfx' && b.endAt) && <p style={{ margin: '4px 0 0', color: '#ffd9a0', fontWeight: 600 }}>期間限定「{cat.banners.find((b: any) => b.kind === 'actionfx' && b.endAt).name}」開催中（〜{cat.banners.find((b: any) => b.kind === 'actionfx' && b.endAt).endAt.replace(/-/g, '/')}）</p>}</div><span class="spacer" /><button class="btn primary" onClick={() => go('/actionfx')}>開く</button></div></div>}
       {tab === 'gacha' && cat.banners.filter((b: any) => b.kind !== 'actionfx').map((b: any) => {
         const pool = state.pools.find((p: any) => p.pool === b.pool) ?? { since_lr: 0, since_ur: 0 };
         const freeUsed = state.freeUsed.includes(b.id);
