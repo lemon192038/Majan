@@ -147,7 +147,8 @@ describe('アニメーション制作（D-061）', () => {
     expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'image', x: 500, asset: img }] } })).status).toBe(400);
     const c = await api('/api/admin/animations', { token: sup.token, body });
     expect(c.status).toBe(200);
-    expect(c.data).toMatchObject({ status: 'draft', version: 1, rarities: ['MR'], auto: { on: true, actions: ['riichi'], priority: 5 } });
+    expect(c.data).toMatchObject({ kind: 'mahjong', status: 'draft', version: 1, rarities: ['MR'], auto: { on: true, actions: ['riichi'], priority: 5 } });
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, kind: 'bogus' } })).status).toBe(400);
     expect(c.data.layers).toHaveLength(3);
     expect(c.data.layers[0]).toMatchObject({ scaleFrom: 2, move: 'up', ease: 'back', glow: '#ffcc00' });
     const id = c.data.id;
@@ -166,11 +167,19 @@ describe('アニメーション制作（D-061）', () => {
     // 複製
     const d = await api(`/api/admin/animations/${id}/duplicate`, { token: sup.token, body: {} });
     expect(d.data).toMatchObject({ status: 'draft', name: '登場演出B（複製）' });
+    // 種類（D-069）: 麻雀演出はガチャ系（キャラ登場・レアリティ・ガチャ）に使えない
+    expect((await api('/api/admin/characters', { token: sup.token, body: { name: '演出NG', rarity: 'N', fx: { introAnim: id } } })).status).toBe(400);
+    expect((await api('/api/admin/rarities', { token: sup.token, method: 'PUT', body: { items: [{ id: 'N', introAnim: id }] } })).status).toBe(400);
+    // ガチャ演出に変更すると自動挿入は強制OFF
+    const g = await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'PUT', body: { ...body, name: '登場演出B', kind: 'gacha', version: 3 } });
+    expect(g.data).toMatchObject({ kind: 'gacha', version: 4, auto: { on: false } });
     // キャラの専用登場演出に使われていると削除不可
     const ch = await api('/api/admin/characters', { token: sup.token, body: { name: '演出テスト', rarity: 'N', fx: { introAnim: id } } });
     expect(ch.status).toBe(200);
     const list = await api('/api/admin/animations', { token: sup.token });
     expect(list.data.items.find((a: { id: string }) => a.id === id).usedBy[0]).toContain('演出テスト');
+    // 使用中は種類を変更できない
+    expect((await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'PUT', body: { ...body, kind: 'mahjong', version: 4 } })).status).toBe(409);
     expect((await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'DELETE' })).status).toBe(409);
     expect((await api(`/api/admin/characters/${ch.data.id}`, { token: sup.token, method: 'DELETE' })).status).toBe(200);
     expect((await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'DELETE' })).status).toBe(200);

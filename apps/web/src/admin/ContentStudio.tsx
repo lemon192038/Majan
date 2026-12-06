@@ -258,7 +258,7 @@ function CharEditor(p: { c: any; rarities: any[]; onClose: () => void; onSaved: 
         <label>表示位置<select value={c.fx.pos} onChange={(e) => fx('pos', (e.target as HTMLSelectElement).value)}>{POS_JA.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
         <label>表示サイズ（倍率）<input type="number" min={0.3} max={3} step={0.05} value={c.fx.scale} onInput={(e) => fx('scale', Number((e.target as HTMLInputElement).value))} /></label>
         <label>表示順（小さいほど先）<input type="number" min={0} max={100000} value={c.fx.order} onInput={(e) => fx('order', Number((e.target as HTMLInputElement).value))} /></label>
-        <label>専用登場アニメーション<select value={c.fx.introAnim ?? ''} onChange={(e) => fx('introAnim', (e.target as HTMLSelectElement).value || null)}><option value="">なし（標準演出）</option>{anims.map((a) => <option value={a.id}>{a.name}{a.status !== 'published' ? `（${STATUS_JA[a.status]}）` : ''}</option>)}</select></label>
+        <label>専用登場アニメーション<select value={c.fx.introAnim ?? ''} onChange={(e) => fx('introAnim', (e.target as HTMLSelectElement).value || null)}><option value="">なし（標準演出）</option>{anims.filter((a) => a.kind === 'gacha' || a.id === c.fx.introAnim).map((a) => <option value={a.id}>{a.name}{a.status !== 'published' ? `（${STATUS_JA[a.status]}）` : ''}</option>)}</select></label>
         <label>専用演出<select value={c.fx.effect ?? ''} onChange={(e) => fx('effect', (e.target as HTMLSelectElement).value || null)}><option value="">なし</option>{anims.map((a) => <option value={a.id}>{a.name}{a.status !== 'published' ? `（${STATUS_JA[a.status]}）` : ''}</option>)}</select></label>
         <label class="full adm-muted">アニメーションは「アニメーション制作」で作成・公開したものを選べます（ゲーム内での自動再生は次の段階で有効になります）。</label>
       </div>
@@ -330,7 +330,7 @@ function RarityAdmin(p: { items: any[]; onSaved: () => void }) {
             <label>枠<select value={r.frame} onChange={(e) => upd(i, 'frame', (e.target as HTMLSelectElement).value)}>{FRAMES.map((b) => <option>{b}</option>)}</select></label>
             <label>背景効果<select value={r.bgEffect} onChange={(e) => upd(i, 'bgEffect', (e.target as HTMLSelectElement).value)}>{BG_FX.map((b) => <option>{b}</option>)}</select></label>
             <label>初期確率%<input type="number" min={0} max={100} step={0.1} value={r.rate} onInput={(e) => upd(i, 'rate', Number((e.target as HTMLInputElement).value))} /></label>
-            <label>登場アニメーション<select value={r.introAnim ?? ''} onChange={(e) => upd(i, 'introAnim', (e.target as HTMLSelectElement).value || null)}><option value="">標準演出</option>{anims.map((a) => <option value={a.id}>{a.name}{a.status !== 'published' ? `（${STATUS_JA[a.status]}）` : ''}</option>)}</select></label>
+            <label>登場アニメーション<select value={r.introAnim ?? ''} onChange={(e) => upd(i, 'introAnim', (e.target as HTMLSelectElement).value || null)}><option value="">標準演出</option>{anims.filter((a) => a.kind === 'gacha' || a.id === r.introAnim).map((a) => <option value={a.id}>{a.name}{a.status !== 'published' ? `（${STATUS_JA[a.status]}）` : ''}</option>)}</select></label>
             <AssetSlot label="アイコン" kind="icon" value={r.icon} onChange={(v) => upd(i, 'icon', v)} />
             {!r.builtin && <button class="adm-btn sm red" onClick={() => setList(list.filter((_, j) => j !== i))}>削除</button>}
           </div>))}

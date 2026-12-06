@@ -323,6 +323,7 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
     const reason = reasonOf(c);
     const list = c.body.banners as RuntimeBanner[];
     try { validateBanners(list); } catch (e) { throw configError(e); }
+    for (const b of list) if (b.anims) anims.assertGacha([b.anims.start, b.anims.result, ...Object.values(b.anims.byRarity ?? {})], `ガチャ「${b.name}」の演出`);
     const before = banners();
     await saveKey(db, 'banners', list, s.id);
     await audit(s.id, 'banners', null, { count: list.length }, before, list, reason);
@@ -345,6 +346,7 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
   route('GET', '/api/admin/rarities', true, async (c) => { await staff(c, 'content'); return { items: content.rarities() }; });
   route('PUT', '/api/admin/rarities', true, async (c) => {
     const s = await staff(c, 'content');
+    if (Array.isArray(c.body.items)) anims.assertGacha(c.body.items.map((x: any) => x?.introAnim), 'レアリティの登場アニメーション');
     const r = await content.saveRarities(s.id, c.body.items);
     await audit(s.id, 'rarities', null, null, r.before, r.after, typeof c.body.reason === 'string' ? c.body.reason.slice(0, 300) : null);
     return { items: r.after };
@@ -352,9 +354,11 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
   // キャラクター
   const withOwned = async (x: { id: string }) => ({ ...x, owned: await content.ownedCount(x.id), banners: banners().filter((b) => b.kind === 'character' && b.items?.includes(x.id)).map((b) => b.id) });
   route('GET', '/api/admin/characters', true, async (c) => { await staff(c, 'content'); return { items: await Promise.all(content.chars().map(withOwned)), rarities: content.rarities() }; });
-  route('POST', '/api/admin/characters', true, async (c) => { const s = await staff(c, 'content'); const ch = await content.createChar(s.id, c.body); await audit(s.id, 'char_create', null, { id: ch.id }, null, ch.name, null); return withOwned(ch); });
+  const charAnimOk = (b: any) => anims.assertGacha([b?.fx?.introAnim], '専用登場アニメーション');
+  route('POST', '/api/admin/characters', true, async (c) => { const s = await staff(c, 'content'); charAnimOk(c.body); const ch = await content.createChar(s.id, c.body); await audit(s.id, 'char_create', null, { id: ch.id }, null, ch.name, null); return withOwned(ch); });
   route('PUT', '/api/admin/characters/:id', true, async (c) => {
     const s = await staff(c, 'content');
+    charAnimOk(c.body);
     const r = await content.updateChar(s.id, c.params[0], c.body);
     await audit(s.id, 'char_update', null, { id: r.after.id }, r.before, r.after, null);
     return withOwned(r.after);

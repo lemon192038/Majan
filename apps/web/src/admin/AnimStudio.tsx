@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { catalog, showToast } from '../api';
 import { A, Panel, confirmOp } from './AdminConsole';
 import { AssetSlot } from './ContentStudio';
-import { AnimPlayer, assetUrl, type AnimDef, type AnimLayer } from '../anim/AnimPlayer';
+import { AnimPlayer, assetUrl, type AnimDef, type AnimLayer, KIND_JA } from '../anim/AnimPlayer';
 import { SNAP, dragClip, snapMs } from '../anim/timeline';
 
 /**
@@ -23,7 +23,7 @@ export function newLayer(type: AnimLayer['type'], dur: number, over: Partial<Ani
     start: 0, end: dur, fadeIn: type === 'sound' ? 0 : 200, fadeOut: type === 'sound' ? 0 : 200, x: 0, y: 0, w: type === 'text' ? 40 : 50,
     scaleFrom: 1, scaleTo: 1, rotateFrom: 0, rotateTo: 0, opacity: 1, move: 'none', dx: 0, dy: 0, ease: 'easeOut', glow: null, glowSize: 16, shake: 0, volume: 1, hidden: false, ...over };
 }
-const EMPTY = () => ({ name: '', description: '', rarities: [] as string[], thumb: null, logo: null, main: null, bg: null, dur: 3000, bgColor: '#000000', bgm: null, bgmVolume: 0.6, shake: 0, layers: [] as AnimLayer[],
+const EMPTY = (kind = 'gacha') => ({ kind, name: '', description: '', rarities: [] as string[], thumb: null, logo: null, main: null, bg: null, dur: 3000, bgColor: '#000000', bgm: null, bgmVolume: 0.6, shake: 0, layers: [] as AnimLayer[],
   auto: { on: false, actions: [] as string[], timing: 'start', priority: 0, random: true, gachas: [] as string[], chars: [] as string[] } });
 
 export function AnimationsAdmin() {
@@ -32,22 +32,24 @@ export function AnimationsAdmin() {
   const [edit, setEdit] = useState<any | null>(null);
   const [view, setView] = useState<any | null>(null);
   const [filter, setFilter] = useState('');
+  const [kind, setKind] = useState('');
   const load = () => void A('/api/admin/animations').then((r) => r && setItems(r.items));
   useEffect(() => { load(); void A('/api/admin/rarities').then((r) => r && setRarities(r.items ?? r.rarities ?? [])); }, []);
   if (!items) return <p>読み込み中…</p>;
   const status = (a: any, s: string) => A(`/api/admin/animations/${a.id}/status`, { status: s }).then((r) => { if (r) { showToast(`${STATUS_JA[s]}にしました`); load(); } });
-  const list = items.filter((a) => !filter || a.status === filter);
+  const list = items.filter((a) => (!filter || a.status === filter) && (!kind || a.kind === kind));
   return (
     <>
       <Panel title={`アニメーション制作（${items.length}件）`} right={<div class="adm-row">
-        <select value={filter} onChange={(e) => setFilter((e.target as HTMLSelectElement).value)}><option value="">すべて</option>{Object.entries(STATUS_JA).map(([k, l]) => <option value={k}>{l}</option>)}</select>
-        <button class="adm-btn primary" onClick={() => setEdit(EMPTY())}>＋ 新規アニメーション</button></div>}>
+        <div class="an-kindtabs" role="tablist">{[['', 'すべて'], ['gacha', KIND_JA.gacha], ['mahjong', KIND_JA.mahjong]].map(([k, l]) => <button role="tab" aria-selected={kind === k} class={`adm-btn sm${kind === k ? ' primary' : ''}`} onClick={() => setKind(k)}>{l}</button>)}</div>
+        <select value={filter} onChange={(e) => setFilter((e.target as HTMLSelectElement).value)}><option value="">全状態</option>{Object.entries(STATUS_JA).map(([k, l]) => <option value={k}>{l}</option>)}</select>
+        <button class="adm-btn primary" onClick={() => setEdit(EMPTY(kind === 'mahjong' ? 'mahjong' : 'gacha'))}>＋ 新規アニメーション</button></div>}>
         <p class="adm-muted">素材（画像・文字・エフェクト・効果音）を重ね、表示時間・位置・大きさ・動きを数値で指定して演出を作れます。プレビューはゲーム内と同じプレイヤーで再生します。</p>
         {!list.length ? <p class="adm-muted">まだありません。「＋ 新規アニメーション」から作成してください。</p> : (
           <div class="cs-chars">{list.map((a) => (
             <div class={`cs-char st-${a.status}`}>
               <div class="cs-char-img an-thumb" style={{ background: a.bgColor }}>{a.thumb || a.main || a.logo || a.bg ? <img src={assetUrl(a.thumb ?? a.main ?? a.logo ?? a.bg)} alt="" loading="lazy" /> : <span>🎬</span>}</div>
-              <b>{a.name}</b>
+              <b><i class={`an-kind k-${a.kind}`}>{KIND_JA[a.kind]}</i> {a.name}</b>
               <span class="adm-muted">{(a.dur / 1000).toFixed(1)}秒・素材{a.layers.length}個 ／ v{a.version}</span>
               <span><i class={`cs-st ${a.status}`}>{STATUS_JA[a.status]}</i>{a.usedBy.length ? ` 使用中: ${a.usedBy.join('、')}` : ''}</span>
               <div class="cs-acts">
@@ -225,6 +227,8 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
   return (
     <div class="adm-modal"><div class="adm-dialog cs-wide an-editor">
       <h3>{p.a.id ? `アニメーション編集（ID: ${p.a.id}）` : '新規アニメーション'}</h3>
+      <label class="an-kindsel">種類（用途）<select value={a.kind} onChange={(e) => edit({ ...a, kind: (e.target as HTMLSelectElement).value, auto: { ...a.auto, on: (e.target as HTMLSelectElement).value === 'mahjong' ? a.auto.on : false } })}>
+              <option value="gacha">{KIND_JA.gacha}（ガチャ開始・キャラ登場・結果前）</option><option value="mahjong">{KIND_JA.mahjong}（ポン・チー・カン・リーチ・和了などに自動挿入）</option></select></label>
       <div class="an-cols">
         <div class="an-left">
           <PreviewBox a={a} pl={pl} />
@@ -309,6 +313,7 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
             <AssetSlot label="背景画像" kind="background" value={a.bg} onChange={(v) => set('bg', v)} />
             <AssetSlot label="BGM" kind="bgm" audio value={a.bgm} onChange={(v) => set('bgm', v)} />
           </div>
+          {a.kind === 'mahjong' ? <>
           <h4>麻雀アクションへの自動挿入 <small class="adm-muted">（公開中のものが対局で再生されます。特殊役＝役満・数え役満の和了）</small></h4>
           <div class="adm-form">
             <label class="adm-chk"><input type="checkbox" checked={a.auto.on} onChange={(e) => auto('on', (e.target as HTMLInputElement).checked)} />自動挿入を使う</label>
@@ -320,6 +325,7 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
               <div class="an-chips an-charpick">{(catalog.value?.characters ?? []).map((c: any) => <label class="adm-chk"><input type="checkbox" checked={a.auto.chars.includes(c.id)} onChange={() => auto('chars', toggle(a.auto.chars, c.id))} />{c.name}</label>)}</div>
             </div>
           </div>
+          </> : <p class="adm-muted">ガチャ演出は「ガチャ管理」（開始・結果前・レアリティ別）、「レアリティ」「キャラクター」の登場アニメーションで選択できます。</p>}
         </div>
       </div>
       <Timeline a={a} sel={sel} t={pl.t} onSel={setSel} onSeek={(v) => pl.seekTo(v)} onBegin={() => snap(true)}

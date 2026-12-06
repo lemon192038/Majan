@@ -26,7 +26,11 @@ export interface AnimLayer {
   move: typeof MOVES[number]; dx: number; dy: number; ease: typeof EASES[number];
   glow: string | null; glowSize: number; shake: number; volume: number; hidden: boolean;
 }
+export const ANIM_KINDS = ['gacha', 'mahjong'] as const;
+export type AnimKind = typeof ANIM_KINDS[number];
 export interface AnimData {
+  /** 種類（D-069）: gacha=ガチャ演出（開始・登場・結果前）、mahjong=麻雀演出（ポン・リーチ等への自動挿入） */
+  kind: AnimKind;
   name: string; description: string; rarities: string[];
   thumb: string | null; logo: string | null; main: string | null; bg: string | null;
   dur: number; bgColor: string; bgm: string | null; bgmVolume: number; shake: number;
@@ -42,6 +46,9 @@ const ASSET = /^a_[0-9a-f]{24}$/;
 const MAX_LAYERS = 40;
 const MAX_DUR = 30000;
 
+/** 種類が未保存の旧データは、自動挿入ONなら麻雀演出、それ以外はガチャ演出とみなす */
+const withKind = (d: any) => ({ ...d, kind: ANIM_KINDS.includes(d.kind) ? d.kind : d.auto?.on ? 'mahjong' : 'gacha' });
+
 export function createAnimations(db: DB, content: Content) {
   const state = { list: [] as AnimRow[], loaded: null as Promise<void> | null };
   content.usageHooks.push((id) => state.list.filter((a) => JSON.stringify(a).includes(id)).map((a) => ({ type: 'animation', id: a.id, name: a.name })));
@@ -50,7 +57,7 @@ export function createAnimations(db: DB, content: Content) {
     state.loaded ??= (async () => {
       try {
         const rows = await db.prepare('SELECT * FROM admin_animations WHERE deleted_at IS NULL ORDER BY created_at').all() as any[];
-        state.list = rows.map((r) => ({ ...JSON.parse(r.data), id: r.id, status: r.status, version: Number(r.version), created_at: Number(r.created_at), updated_at: Number(r.updated_at), created_by: r.created_by === null ? null : Number(r.created_by) }));
+        state.list = rows.map((r) => ({ ...withKind(JSON.parse(r.data)), id: r.id, status: r.status, version: Number(r.version), created_at: Number(r.created_at), updated_at: Number(r.updated_at), created_by: r.created_by === null ? null : Number(r.created_by) }));
       } catch (e) { console.error('animations load failed', (e as Error).message); }
     })();
     state.loaded.catch(() => { state.loaded = null; });
@@ -120,13 +127,15 @@ export function createAnimations(db: DB, content: Content) {
     const a = (x.auto ?? {}) as Record<string, unknown>;
     const actions = (Array.isArray(a.actions) ? a.actions : []).filter((v): v is AnimAction => ANIM_ACTIONS.includes(v as AnimAction));
     const rarities = (Array.isArray(x.rarities) ? x.rarities : []).filter((v): v is string => typeof v === 'string' && content.rarities().some((r) => r.id === v));
+    const kind = pick(x.kind, ANIM_KINDS, (x.auto as any)?.on ? 'mahjong' : 'gacha', '種類');
     return {
+      kind,
       name: str(x.name, 'アニメーション名', 40, true), description: str(x.description, '説明', 300), rarities,
       thumb: await asset(x.thumb, 'サムネイル', 'image'), logo: await asset(x.logo, 'ロゴ', 'image'), main: await asset(x.main, 'メイン画像', 'image'), bg: await asset(x.bg, '背景画像', 'image'),
       dur, bgColor: color(x.bgColor, '#000000', '背景色'), bgm: await asset(x.bgm, 'BGM', 'audio'), bgmVolume: num(x.bgmVolume, 0.6, 0, 1, 'BGMの音量'), shake: num(x.shake, 0, 0, 40, '画面揺れ'),
       layers,
       auto: {
-        on: a.on === true, actions: [...new Set(actions)], timing: a.timing === 'replace' ? 'replace' : 'start', priority: num(a.priority, 0, -1000, 1000, '優先順位'), random: a.random !== false,
+        on: kind === 'mahjong' && a.on === true, actions: [...new Set(actions)], timing: a.timing === 'replace' ? 'replace' : 'start', priority: num(a.priority, 0, -1000, 1000, '優先順位'), random: a.random !== false,
         gachas: (Array.isArray(a.gachas) ? a.gachas : []).filter((v): v is string => typeof v === 'string').slice(0, 50).map((v) => v.slice(0, 40)),
         chars: (Array.isArray(a.chars) ? a.chars : []).filter((v): v is string => typeof v === 'string').slice(0, 200).map((v) => v.slice(0, 40)),
       },
@@ -152,8 +161,10 @@ export function createAnimations(db: DB, content: Content) {
   async function update(actor: number, id: string, body: Record<string, unknown>) {
     const a = get(id);
     if (body.version !== undefined && Number(body.version) !== a.version) throw err(409, 'conflict', '他の管理者が先に更新しました。再読み込みしてください。');
+    const next = await validate(body);
+    if (next.kind !== a.kind && usedBy(id).length) throw err(409, 'in_use', `使用中のため種類を変更できません（${usedBy(id).join('、')}）。`);
     const before = structuredClone(a);
-    Object.assign(a, await validate(body), { version: a.version + 1, updated_at: Date.now() });
+    Object.assign(a, next, { version: a.version + 1, updated_at: Date.now() });
     await persist(a, actor);
     return { before, after: a };
   }
@@ -189,6 +200,17 @@ export function createAnimations(db: DB, content: Content) {
   /** ゲームへ配信する公開分（再生に必要なデータのみ） */
   const published = () => state.list.filter((a) => a.status === 'published').map(({ created_by: _b, created_at: _c, ...a }) => a);
 
-  return { ensure, list: () => state.list, get, create, update, duplicate, setStatus, remove, usedBy, published, validate };
+  /** ガチャ演出に指定できるか（存在し、種類が gacha）。null/空は可 */
+  function assertGacha(ids: unknown[], where: string) {
+    for (const v of ids) {
+      // ID 形式でない値は従来どおり各保存処理側で null 化される
+      if (typeof v !== 'string' || !/^an_[0-9a-f]{16}$/.test(v)) continue;
+      const a = state.list.find((x) => x.id === v);
+      if (!a) throw err(400, 'invalid', `${where}: アニメーションが見つかりません。`);
+      if (a.kind !== 'gacha') throw err(400, 'invalid', `${where}: 「${a.name}」は麻雀演出のため、ガチャ演出には使えません。`);
+    }
+  }
+
+  return { ensure, assertGacha, list: () => state.list, get, create, update, duplicate, setStatus, remove, usedBy, published, validate };
 }
 export type Animations = ReturnType<typeof createAnimations>;

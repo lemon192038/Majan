@@ -50,6 +50,8 @@ describe('自動挿入の選択', () => {
     expect(pickAuto(r, 'pon', 'x', () => 0.99)!.id).toBe('q');
     expect(pickAuto(r, 'pon', 'x', () => 0)!.id).toBe('p');
     expect(pickAuto(undefined, 'pon', 'x')).toBeNull();
+    // ガチャ演出は自動挿入の対象外（D-069）
+    expect(pickAuto([{ ...an('g', { priority: 99 }), kind: 'gacha' }, an('m', {})], 'pon', 'x')!.id).toBe('m');
   });
 });
 
@@ -74,6 +76,8 @@ describe('ガチャ演出とアニメーションの連動（D-066）', () => {
     expect(g.item(mk('c3', 'R'))).toBeNull(); // 配信されていないIDは標準演出
     expect(g.item(mk('c4', 'N'))?.id).toBe('an_rarcfg');
     expect(gachaAnims(cat, 'none').start).toBeNull();
+    // 麻雀演出は誤って指定されていてもガチャでは使わない（D-069）
+    expect(gachaAnims({ ...cat, animations: [{ ...A('an_start'), kind: 'mahjong' }] }, 'g1').start).toBeNull();
   });
   it('演出順序に挿入され、結果は変えない', () => {
     const g = gachaAnims(cat, 'g1');

@@ -344,7 +344,7 @@ function WeightEditor(p: { b: any; candidates: [string, string, string][]; auto?
 
 /** ガチャ演出と管理者作成アニメーションの連動（D-066）。公開中のアニメーションから選ぶ */
 function GachaAnimEditor(p: { b: any; onChange: (a: any) => void }) {
-  const anims: any[] = catalog.value?.animations ?? [];
+  const anims: any[] = (catalog.value?.animations ?? []).filter((x: any) => x.kind !== 'mahjong');
   const rars: any[] = catalog.value?.rarities ?? [];
   const a = p.b.anims ?? {};
   const clean = (x: any) => { const by = Object.fromEntries(Object.entries(x.byRarity ?? {}).filter(([, v]) => v)); const o = { start: x.start || undefined, result: x.result || undefined, byRarity: Object.keys(by).length ? by : undefined }; return o.start || o.result || o.byRarity ? o : undefined; };

@@ -989,3 +989,10 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .g-custom .mv-plate { z-index: 2; }
 .g-testmark { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; z-index: 30; padding: 6px 14px; border-radius: 999px; background: #c0392bcc; color: #fff; font-weight: 700; font-size: 13px; pointer-events: none; }
 .adm-gstats { margin-top: 8px; }
+/* アニメーション種類（D-069） */
+.an-kindtabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.an-kind { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #2a3550; white-space: nowrap; }
+.an-kind.k-mahjong { background: #1f4d3a; }
+.an-kind.k-gacha { background: #5a2f52; }
+.an-kindsel { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-weight: 600; flex-wrap: wrap; }
+.an-kindsel select { min-height: 40px; max-width: 100%; }

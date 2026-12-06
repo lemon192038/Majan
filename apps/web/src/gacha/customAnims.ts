@@ -11,7 +11,8 @@ export const GACHA_ANIM_MAX = 12000;
 
 export function gachaAnims(cat: any, bannerId: string): GachaAnims {
   const list: AnimDef[] = cat?.animations ?? [];
-  const get = (id: string | null | undefined) => (id ? list.find((a) => a.id === id) ?? null : null);
+  // 麻雀演出（kind=mahjong）はガチャでは使わない（D-069）
+  const get = (id: string | null | undefined) => (id ? list.find((a) => a.id === id && (a as any).kind !== 'mahjong') ?? null : null);
   const b = (cat?.banners ?? []).find((x: any) => x.id === bannerId);
   const cfg = b?.anims ?? {};
   return {
