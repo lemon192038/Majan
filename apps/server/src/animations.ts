@@ -6,6 +6,7 @@
 import type { DB } from './db/index.js';
 import type { Content } from './content.js';
 import { err } from './util.js';
+import { banners } from './config/runtime.js';
 
 export const ANIM_ACTIONS = ['pon', 'chi', 'kan', 'riichi', 'tsumo', 'ron', 'special'] as const;
 export type AnimAction = typeof ANIM_ACTIONS[number];
@@ -174,6 +175,7 @@ export function createAnimations(db: DB, content: Content) {
     const out: string[] = [];
     for (const c of content.chars()) if (c.fx.introAnim === id || c.fx.effect === id) out.push(`キャラ「${c.name}」`);
     for (const r of content.rarities()) if (r.introAnim === id) out.push(`レアリティ ${r.label}`);
+    for (const b of banners()) if (b.anims && (b.anims.start === id || b.anims.result === id || Object.values(b.anims.byRarity ?? {}).includes(id))) out.push(`ガチャ「${b.name}」`);
     return out;
   }
   async function remove(actor: number, id: string) {

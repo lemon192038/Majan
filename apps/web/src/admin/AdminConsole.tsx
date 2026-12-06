@@ -332,6 +332,26 @@ function WeightEditor(p: { b: any; candidates: [string, string, string][]; auto?
   );
 }
 
+/** ガチャ演出と管理者作成アニメーションの連動（D-066）。公開中のアニメーションから選ぶ */
+function GachaAnimEditor(p: { b: any; onChange: (a: any) => void }) {
+  const anims: any[] = catalog.value?.animations ?? [];
+  const rars: any[] = catalog.value?.rarities ?? [];
+  const a = p.b.anims ?? {};
+  const clean = (x: any) => { const by = Object.fromEntries(Object.entries(x.byRarity ?? {}).filter(([, v]) => v)); const o = { start: x.start || undefined, result: x.result || undefined, byRarity: Object.keys(by).length ? by : undefined }; return o.start || o.result || o.byRarity ? o : undefined; };
+  const sel = (v: string | undefined, on: (v: string) => void) => <select value={v ?? ''} onChange={(e) => on((e.target as HTMLSelectElement).value)}><option value="">標準演出</option>{anims.map((x) => <option value={x.id}>{x.name}（{(x.dur / 1000).toFixed(1)}秒）</option>)}</select>;
+  return (
+    <>
+      <h3>ガチャ演出（アニメーション） <small class="adm-muted">「アニメーション制作」で公開したものを選べます。キャラ専用の登場アニメーションがあればそちらが優先されます。</small></h3>
+      {!anims.length ? <p class="adm-muted">公開中のアニメーションがありません。</p> : (
+        <div class="adm-form">
+          <label>開始演出（召喚陣の後）{sel(a.start, (v) => p.onChange(clean({ ...a, start: v })))}</label>
+          <label>結果表示の前{sel(a.result, (v) => p.onChange(clean({ ...a, result: v })))}</label>
+          {rars.map((r) => <label><span style={{ color: r.color }}>{r.label}</span> の登場演出{sel(a.byRarity?.[r.id], (v) => p.onChange(clean({ ...a, byRarity: { ...(a.byRarity ?? {}), [r.id]: v } })))}</label>)}
+        </div>)}
+    </>
+  );
+}
+
 function Gacha() {
   const [list, setList] = useState<any[] | null>(null);
   const [sel, setSel] = useState(0);
@@ -381,6 +401,7 @@ function Gacha() {
         <h3>排出対象（景品）</h3>
         <label class="chk"><input type="checkbox" checked={!b.items} onChange={(e) => upd({ items: (e.target as HTMLInputElement).checked ? undefined : candidates.map((c) => c[0]) })} />自動（ガチャ入手の公開アイテムすべて）</label>
         {b.items && <div class="adm-pool">{candidates.map(([id, r, l]) => <label><input type="checkbox" checked={b.items.includes(id)} onChange={(e) => upd({ items: (e.target as HTMLInputElement).checked ? [...b.items, id] : b.items.filter((x: string) => x !== id) })} /><span class={`rar ${r}`}>{r}</span>{l}</label>)}</div>}
+        <GachaAnimEditor b={b} onChange={(a) => upd({ anims: a })} />
         <WeightEditor b={b} candidates={candidates} auto={autoIds} onChange={(w) => upd({ weights: w })} />
         <div class="adm-row"><button class="adm-btn red sm" onClick={() => confirmOp({ title: `「${b.name}」を削除`, danger: true, lines: <p>保存するまで反映されません。抽選履歴は残ります。</p>, run: async () => { setList(list.filter((_, i) => i !== sel)); setSel(0); setDirty(true); } })}>このガチャを削除</button></div>
       </>}

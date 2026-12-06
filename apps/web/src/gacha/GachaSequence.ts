@@ -11,6 +11,8 @@ export type Step =
   | { k: 'transcend' }
   | { k: 'movie'; i: number }
   | { k: 'flip'; i: number }
+  /** 管理者作成アニメーション（D-066）。i があればそのアイテムの登場演出 */
+  | { k: 'custom'; id: string; dur: number; i?: number }
   | { k: 'result' };
 
 export type Hidden = null | 'starfall' | 'eclipse' | 'blackcat';
@@ -36,7 +38,10 @@ export function rng(seed: number) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-export function buildPlan(items: RevealItem[], key: string): Plan {
+export interface PlanAnims { start?: { id?: string; dur: number } | null; result?: { id?: string; dur: number } | null; item?: (it: RevealItem) => { id?: string; dur: number } | null }
+const cstep = (a: { id?: string; dur: number }, i?: number): Step => ({ k: 'custom', id: a.id ?? '', dur: a.dur, ...(i === undefined ? {} : { i }) });
+
+export function buildPlan(items: RevealItem[], key: string, anims: PlanAnims = {}): Plan {
   const r = rng(seedFrom(key));
   const top = maxRarity(items);
   const tr = RANK[top];
@@ -50,11 +55,16 @@ export function buildPlan(items: RevealItem[], key: string): Plan {
   if (top === 'LR' && roll < 0.5) hidden = 'eclipse';
   else if (items.length >= 10 && highs >= 3) hidden = 'starfall';
   else if (roll > 0.975) hidden = 'blackcat';
-  const steps: Step[] = [{ k: 'intro' }, { k: 'space' }, { k: 'circle' }, { k: 'converge' }];
+  const steps: Step[] = [{ k: 'intro' }, { k: 'space' }, { k: 'circle' }];
+  if (anims.start) steps.push(cstep(anims.start));
+  steps.push({ k: 'converge' });
   if (top === 'LR') steps.push({ k: 'transcend' });
   steps.push({ k: 'burst' });
-  if (items.length === 1) steps.push({ k: 'movie', i: 0 });
-  else items.forEach((it, i) => { steps.push({ k: 'flip', i }); if (needsMovieInTen(it)) steps.push({ k: 'movie', i }); });
+  // 登場演出: 管理者アニメーションがあれば標準ムービーと置き換え（10連では設定のあるアイテムにも挿入）
+  const movie = (it: RevealItem, i: number) => { const a = anims.item?.(it); steps.push(a ? cstep(a, i) : { k: 'movie', i }); };
+  if (items.length === 1) movie(items[0], 0);
+  else items.forEach((it, i) => { steps.push({ k: 'flip', i }); if (needsMovieInTen(it) || anims.item?.(it)) movie(it, i); });
+  if (anims.result) steps.push(cstep(anims.result));
   steps.push({ k: 'result' });
   return { count: items.length, top, shown, promote, confirm, hidden, steps };
 }
@@ -71,6 +81,7 @@ export function stepMs(step: Step, plan: Plan, items: RevealItem[], q: Quality):
     case 'burst': return 650 * k;
     case 'movie': return RARITY_FX[items[step.i].rarity].movieMs * (q === 'low' ? 0.8 : 1);
     case 'flip': return (RANK[items[step.i].rarity] >= RANK.SSR ? 900 : RANK[items[step.i].rarity] >= RANK.SR ? 560 : 340) * k;
+    case 'custom': return Math.min(step.dur, 12000);
     case 'result': return 0;
   }
 }

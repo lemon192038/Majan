@@ -235,3 +235,23 @@ describe('ガチャ制作（D-065）', () => {
     expect((await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'test_custom', count: 1, idempotencyKey: 'tc-f2' } })).status).toBe(400);
   });
 });
+
+describe('ガチャ演出の連動（D-066）', () => {
+  it('バナーのアニメーション指定を検証し、使用中は削除できない', async () => {
+    const sup = await user('gfx_boss');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(sup.account.id);
+    const original = (await api('/api/admin/banners', { token: sup.token })).data.banners;
+    const img = (await api('/api/admin/assets', { token: sup.token, body: { kind: 'logo', name: 'g', data: PNG } })).data.id;
+    const an = (await api('/api/admin/animations', { token: sup.token, body: { name: 'ガチャ開始', dur: 1000, layers: [{ type: 'image', asset: img, start: 0, end: 1000 }] } })).data.id;
+    const put = (anims: unknown) => api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: original.map((b: any) => (b.id === 'standard' ? { ...b, anims } : b)), reason: 'テスト' } });
+    expect((await put({ start: 'javascript:x' })).status).toBe(400);
+    expect((await put({ byRarity: { ssr: an } })).status).toBe(400);
+    expect((await put({ start: an, byRarity: { SSR: an, MR: an } })).status).toBe(200);
+    expect((await api('/api/catalog')).data.banners.find((b: any) => b.id === 'standard').anims).toMatchObject({ start: an, byRarity: { SSR: an } });
+    const list = (await api('/api/admin/animations', { token: sup.token })).data.items;
+    expect(list.find((x: any) => x.id === an).usedBy.join()).toContain('恒常キャラクター募集');
+    expect((await api(`/api/admin/animations/${an}`, { token: sup.token, method: 'DELETE' })).status).toBe(409);
+    await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: original, reason: '復元' } });
+    expect((await api(`/api/admin/animations/${an}`, { token: sup.token, method: 'DELETE' })).status).toBe(200);
+  });
+});

@@ -41,6 +41,8 @@ export type RuntimeBanner = Banner & {
   image?: string | null; logo?: string | null; description?: string;
   /** 1人あたりの抽選回数上限（無料分を含む。未指定=無制限） */
   limit?: number;
+  /** Phase 6（D-066）: ガチャ演出に使う管理者作成アニメーション（未設定=標準演出） */
+  anims?: { start?: string | null; result?: string | null; byRarity?: Record<string, string> };
 };
 
 const state = {
@@ -119,6 +121,13 @@ export function validateBanners(list: RuntimeBanner[]) {
     for (const k of ['image', 'logo'] as const) if (b[k] !== undefined && b[k] !== null && (typeof b[k] !== 'string' || !ASSET_ID.test(b[k] as string))) fail(`${b.id}: ${k === 'image' ? 'バナー画像' : 'ロゴ'}が不正です`);
     if (b.description !== undefined && (typeof b.description !== 'string' || b.description.length > 500)) fail(`${b.id}: 説明は500文字以内です`);
     if (b.limit !== undefined && b.limit !== null && !isInt(b.limit, 1, 100000)) fail(`${b.id}: 回数上限は1〜100000です`);
+    if (b.anims !== undefined && b.anims !== null) {
+      const A = /^an_[0-9a-f]{16}$/;
+      const ok = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && A.test(v));
+      if (typeof b.anims !== 'object' || !ok(b.anims.start) || !ok(b.anims.result)) fail(`${b.id}: 演出アニメーションの指定が不正です`);
+      const br = b.anims.byRarity ?? {};
+      if (typeof br !== 'object' || Array.isArray(br) || Object.entries(br).some(([k, v]) => !/^[A-Z0-9_]{1,12}$/.test(k) || !ok(v) || !v)) fail(`${b.id}: レアリティ別演出の指定が不正です`);
+    }
     for (const [r, v] of Object.entries(b.rates)) if ((v ?? 0) > 0 && poolOf(b, r as Rarity).length === 0) fail(`${b.id}: ${r} の排出対象がありません`);
     for (const [r, v] of Object.entries(b.guaranteedRates)) if ((v ?? 0) > 0 && poolOf(b, r as Rarity).length === 0) fail(`${b.id}: 確定枠 ${r} の排出対象がありません`);
     if (b.pity.ur !== undefined && !isInt(b.pity.ur, 1, 10000)) fail(`${b.id}: UR天井が不正です`);

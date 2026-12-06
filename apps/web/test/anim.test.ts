@@ -52,3 +52,41 @@ describe('自動挿入の選択', () => {
     expect(pickAuto(undefined, 'pon', 'x')).toBeNull();
   });
 });
+
+import { buildPlan } from '../src/gacha/GachaSequence';
+import { gachaAnims } from '../src/gacha/customAnims';
+describe('ガチャ演出とアニメーションの連動（D-066）', () => {
+  const A = (id: string) => ({ id, name: id, dur: 2000, bgColor: '#000', bg: null, bgm: null, bgmVolume: 1, shake: 0, layers: [] });
+  const cat = {
+    animations: [A('an_start'), A('an_res'), A('an_ssr'), A('an_mr'), A('an_char'), A('an_rarcfg')],
+    banners: [{ id: 'g1', anims: { start: 'an_start', result: 'an_res', byRarity: { SSR: 'an_ssr', MR: 'an_mr', R: 'an_missing' } } }],
+    characters: [{ id: 'c1', fx: { introAnim: 'an_char' } }, { id: 'c2', rarityId: 'MR' }, { id: 'c3' }, { id: 'c4' }],
+    rarities: [{ id: 'N', introAnim: 'an_rarcfg' }],
+  };
+  const mk = (charId: string, rarity: any, kind = 'character') => ({ itemId: charId, rarity, isNew: true, points: 0, slot: 'normal', kind, charId, name: charId, world: '', attribute: '' }) as any;
+  it('優先順位: キャラ専用 > ガチャのレアリティ別（独自→基準） > レアリティ設定。未公開は標準', () => {
+    const g = gachaAnims(cat, 'g1');
+    expect(g.start?.id).toBe('an_start');
+    expect(g.result?.id).toBe('an_res');
+    expect(g.item(mk('c1', 'SSR'))?.id).toBe('an_char');
+    expect(g.item(mk('c2', 'LR'))?.id).toBe('an_mr');
+    expect(g.item(mk('c3', 'SSR'))?.id).toBe('an_ssr');
+    expect(g.item(mk('c3', 'R'))).toBeNull(); // 配信されていないIDは標準演出
+    expect(g.item(mk('c4', 'N'))?.id).toBe('an_rarcfg');
+    expect(gachaAnims(cat, 'none').start).toBeNull();
+  });
+  it('演出順序に挿入され、結果は変えない', () => {
+    const g = gachaAnims(cat, 'g1');
+    const items = [mk('c3', 'SSR'), mk('c3', 'R'), ...Array.from({ length: 8 }, () => mk('c4', 'N'))];
+    const pl = buildPlan(items, 'k', { start: g.start, result: g.result, item: g.item });
+    const ks = pl.steps.map((s: any) => (s.k === 'custom' ? `custom:${s.id}${s.i !== undefined ? `@${s.i}` : ''}` : s.k));
+    expect(ks.slice(0, 5)).toEqual(['intro', 'space', 'circle', 'custom:an_start', 'converge']);
+    expect(ks).toContain('custom:an_ssr@0');
+    expect(ks).toContain('custom:an_rarcfg@2');
+    expect(ks.filter((k) => k === 'movie')).toHaveLength(0);
+    expect(ks.slice(-2)).toEqual(['custom:an_res', 'result']);
+    expect(pl.top).toBe('SSR');
+    // 設定なしは従来どおり
+    expect(buildPlan(items, 'k').steps.some((s: any) => s.k === 'custom')).toBe(false);
+  });
+});

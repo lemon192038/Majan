@@ -120,7 +120,7 @@ export function validateRarities(list: unknown): RarityDef[] {
     if (!FRAMES.includes(x.frame) || !BG_EFFECTS.includes(x.bgEffect)) throw err(400, 'invalid', `${id}: 枠・背景エフェクトが不正です。`);
     const rate = Number(x.rate);
     if (!(rate >= 0 && rate <= 100)) throw err(400, 'invalid', `${id}: 初期排出確率は0〜100%です。`);
-    return { id, label: txt(x.label, 'レアリティ名', 12, true), base: x.base, color: x.color, frame: x.frame, bgEffect: x.bgEffect, icon: typeof x.icon === 'string' && x.icon ? x.icon : null, rate, introAnim: typeof x.introAnim === 'string' && x.introAnim ? x.introAnim : null, builtin: DEFAULT_RARITIES.some((d) => d.id === id) || undefined, order: i } as RarityDef;
+    return { id, label: txt(x.label, 'レアリティ名', 12, true), base: x.base, color: x.color, frame: x.frame, bgEffect: x.bgEffect, icon: typeof x.icon === 'string' && x.icon ? x.icon : null, rate, introAnim: typeof x.introAnim === 'string' && /^an_[0-9a-f]{16}$/.test(x.introAnim) ? x.introAnim : null, builtin: DEFAULT_RARITIES.some((d) => d.id === id) || undefined, order: i } as RarityDef;
   });
   for (const d of DEFAULT_RARITIES) if (!ids.has(d.id)) throw err(400, 'invalid', `初期レアリティ ${d.id} は削除できません（非表示にする場合は使わないでください）。`);
   return out;

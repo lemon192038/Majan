@@ -313,6 +313,8 @@ function GachaRegister(p: { c: any; onClose: () => void; onDone: () => void }) {
 // ---------------- レアリティ設定 ----------------
 function RarityAdmin(p: { items: any[]; onSaved: () => void }) {
   const [list, setList] = useState<any[]>(structuredClone(p.items));
+  const [anims, setAnims] = useState<any[]>([]);
+  useEffect(() => { void A('/api/admin/animations').then((r) => r && setAnims(r.items)); }, []);
   const upd = (i: number, k: string, v: unknown) => setList(list.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   return (
     <Panel title="レアリティ設定" right={<button class="adm-btn sm" onClick={() => setList([...list, { id: `X${list.length}`, label: '新レア', base: 'SSR', color: '#ffffff', frame: 'gold', bgEffect: 'sparkle', icon: null, rate: 0, introAnim: null }])}>＋ 追加</button>}>
@@ -328,6 +330,7 @@ function RarityAdmin(p: { items: any[]; onSaved: () => void }) {
             <label>枠<select value={r.frame} onChange={(e) => upd(i, 'frame', (e.target as HTMLSelectElement).value)}>{FRAMES.map((b) => <option>{b}</option>)}</select></label>
             <label>背景効果<select value={r.bgEffect} onChange={(e) => upd(i, 'bgEffect', (e.target as HTMLSelectElement).value)}>{BG_FX.map((b) => <option>{b}</option>)}</select></label>
             <label>初期確率%<input type="number" min={0} max={100} step={0.1} value={r.rate} onInput={(e) => upd(i, 'rate', Number((e.target as HTMLInputElement).value))} /></label>
+            <label>登場アニメーション<select value={r.introAnim ?? ''} onChange={(e) => upd(i, 'introAnim', (e.target as HTMLSelectElement).value || null)}><option value="">標準演出</option>{anims.map((a) => <option value={a.id}>{a.name}{a.status !== 'published' ? `（${STATUS_JA[a.status]}）` : ''}</option>)}</select></label>
             <AssetSlot label="アイコン" kind="icon" value={r.icon} onChange={(v) => upd(i, 'icon', v)} />
             {!r.builtin && <button class="adm-btn sm red" onClick={() => setList(list.filter((_, j) => j !== i))}>削除</button>}
           </div>))}

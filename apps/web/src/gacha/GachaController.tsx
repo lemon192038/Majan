@@ -12,6 +12,8 @@ import { fxGet } from '../actionfx/data';
 import { StickView } from '../actionfx/StickView';
 import { Particles } from './particles';
 import { PullRequest, PullResponse, Quality, RANK, Rarity, RevealItem } from './types';
+import { AnimPlayer, type AnimDef } from '../anim/AnimPlayer';
+import { gachaAnims } from './customAnims';
 
 /** 演出品質の決定（設定 > 自動判定）。「演出を減らす」が ON なら low */
 export function resolveQuality(): Quality {
@@ -68,6 +70,24 @@ function FxReveal(p: { it: RevealItem }) {
   );
 }
 
+/** 管理者作成アニメーションの再生（開始・登場・結果前）。アイテムの登場ではレアリティと名前を重ねる */
+function CustomStep(p: { anim: AnimDef; it: RevealItem | null }) {
+  const vol = (settings.value as any).volume ?? 0.6;
+  const r = p.it?.rarity;
+  return (
+    <div class={`g-custom ${r ? `mv-r-${r}` : ''}`} style={r ? rarityVars(r) as any : undefined}>
+      <AnimPlayer anim={p.anim} sound={vol > 0} volume={vol} class="g-custom-stage" />
+      {p.it && <div class="mv-plate">
+        <div class="mv-stars">{'★'.repeat(STARS[p.it.rarity])}</div>
+        <div class="mv-rar">{p.it.rarity}</div>
+        <div class="mv-name">{p.it.name}</div>
+        {p.it.sub && <div class="mv-sub">「{p.it.sub}」</div>}
+        {p.it.isNew ? <div class="mv-new">NEW</div> : <div class="mv-dup">所持済み → {p.it.kind === 'actionfx' ? '演出P' : '交換P'} +{p.it.points}</div>}
+      </div>}
+    </div>
+  );
+}
+
 function Movie(p: { it: RevealItem; art: boolean; cat: any }) {
   const ch = p.cat.characters.find((c: any) => c.id === p.it.charId) ?? { name: p.it.name, world: p.it.world };
   const def = CharacterMovieManager.get(p.it.charId, ch);
@@ -112,6 +132,7 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
   const fx = useRef<Particles | null>(null);
   const planRef = useRef<Plan | null>(null);
   const itemsRef = useRef<RevealItem[]>([]);
+  const animsRef = useRef<Map<string, AnimDef>>(new Map());
   const hold = useRef(false);
   const timers = useRef<number[]>([]);
   const running = useRef(false);
@@ -142,7 +163,9 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
       const r = await GachaResultManager.execute(p.req);
       const its = GachaResultManager.toReveal(r.results, p.cat);
       const a = await GachaAssetManager.preload(its.filter((x) => x.charId).map((x) => x.charId), 3500);
-      const pl = buildPlan(its, p.req.key);
+      const ga = gachaAnims(p.cat, p.req.bannerId);
+      const pl = buildPlan(its, p.req.key, { start: ga.start, result: ga.result, item: ga.item });
+      animsRef.current = new Map(((p.cat?.animations ?? []) as AnimDef[]).map((a) => [a.id ?? '', a]));
       itemsRef.current = its; planRef.current = pl;
       setArt(a); setItems(its); setRecovered(!!r.recovered); setPlan(pl);
       p.onSettled?.(r);
@@ -216,6 +239,13 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
         later(700, () => audio.voice(def.line, def.voice[0], def.voice[1]));
         break;
       }
+      case 'custom': {
+        skipCtl.guard(600);
+        audio.stopDrone();
+        if (P) { P.clear(); P.starsOn = false; }
+        if (s.i !== undefined) audio.impact(its[s.i].rarity);
+        break;
+      }
       case 'result':
         audio.stopDrone();
         if (P) { P.clear(); P.starsOn = true; P.warp = 0; if (RANK[top] >= RANK.SSR) P.ambient('stars', tfx.color); }
@@ -237,7 +267,7 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
   const gc = !plan || step.k === 'intro' || step.k === 'space' || step.k === 'circle' ? NEUTRAL : RARITY_FX[promoted ? top : plan.shown].color;
   const rainbow = plan && (promoted ? RARITY_FX[top].rainbow : RARITY_FX[plan.shown].rainbow);
   const ten = p.req.count === 10;
-  const flipped = step.k === 'flip' || step.k === 'movie' ? (step as any).i + 1 : step.k === 'result' ? items.length : 0;
+  const flipped = step.k === 'flip' || step.k === 'movie' || (step.k === 'custom' && step.i !== undefined) ? (step as any).i + 1 : step.k === 'result' ? items.length : 0;
   const showCards = ten && (step.k === 'flip' || (step.k === 'movie'));
   const cam = step.k === 'space' ? 'cam-dolly' : step.k === 'converge' ? (RANK[top] >= RANK.SSR && promoted ? 'cam-push cam-shake' : 'cam-push') : step.k === 'transcend' ? 'cam-transcend' : step.k === 'burst' && RANK[top] >= RANK.SR ? 'cam-shake' : '';
   const shownR: Rarity = plan ? (promoted ? top : plan.shown) : 'N';
@@ -272,6 +302,7 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
             </div>
           ))}</div>
         )}
+        {step.k === 'custom' && animsRef.current.get(step.id) && <CustomStep key={idx} anim={animsRef.current.get(step.id)!} it={step.i !== undefined ? items[step.i] : null} />}
         {step.k === 'movie' && (items[(step as any).i].kind === 'actionfx'
           ? <FxReveal it={items[(step as any).i]} />
           : <Movie it={items[(step as any).i]} art={!!art.get(items[(step as any).i].charId)} cat={p.cat} />)}
