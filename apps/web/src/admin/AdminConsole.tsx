@@ -5,6 +5,7 @@ import { go } from '../nav';
 import { ActionFxPlayer, FxIcon } from '../actionfx/ActionFxPlayer';
 import { StickView } from '../actionfx/StickView';
 import type { FxDef } from '../actionfx/data';
+import { AssetsAdmin, CharactersAdmin } from './ContentStudio';
 
 /**
  * 管理コンソール（一般画面とは別レイアウト）。
@@ -16,7 +17,7 @@ const CUR: [string, string][] = [['CC', 'CC（コイン）'], ['EP', '交換P（
 const ROLE_JA: Record<string, string> = { super_admin: 'SUPER_ADMIN', admin: 'ADMIN', moderator: 'MODERATOR', user: 'USER' };
 const PERM_JA: Record<string, string> = {
   dashboard: 'ダッシュボード', 'players.view': 'プレイヤー閲覧', 'players.suspend': '停止・復旧', 'players.delete': 'アカウント削除', economy: '通貨・報酬・配布',
-  gacha: 'ガチャ管理', actionfx: '演出管理', ranking: '段位変更', matches: '対局管理', settings: 'ゲーム設定', news: 'お知らせ', events: 'イベント', reports: '通報対応', backup: 'バックアップ',
+  gacha: 'ガチャ管理', actionfx: '演出管理', ranking: '段位変更', matches: '対局管理', settings: 'ゲーム設定', news: 'お知らせ', events: 'イベント', reports: '通報対応', backup: 'バックアップ', content: 'コンテンツ制作',
 };
 const MENU: { k: string; label: string; icon: string; perm: string }[] = [
   { k: 'dashboard', label: 'ダッシュボード', icon: '📊', perm: 'dashboard' },
@@ -24,6 +25,8 @@ const MENU: { k: string; label: string; icon: string; perm: string }[] = [
   { k: 'grant', label: '一括配布', icon: '🎁', perm: 'economy' },
   { k: 'gacha', label: 'ガチャ', icon: '🎰', perm: 'gacha' },
   { k: 'actionfx', label: '演出・アイテム', icon: '✨', perm: 'actionfx' },
+  { k: 'characters', label: 'キャラクター管理', icon: '🧝', perm: 'content' },
+  { k: 'assets', label: '演出素材管理', icon: '🗂', perm: 'content' },
   { k: 'matches', label: '対局', icon: '🀄', perm: 'matches' },
   { k: 'settings', label: 'ゲーム設定', icon: '⚙', perm: 'settings' },
   { k: 'news', label: 'お知らせ', icon: '📢', perm: 'news' },
@@ -36,7 +39,7 @@ const fmt = (t: number | null | undefined) => (t ? new Date(Number(t)).toLocaleS
 const num = (v: unknown) => Number(v ?? 0).toLocaleString();
 
 /** API呼び出し（失敗はトースト表示して null） */
-async function A<T = any>(path: string, body?: unknown, method?: string): Promise<T | null> {
+export async function A<T = any>(path: string, body?: unknown, method?: string): Promise<T | null> {
   try { return await api<T>(path, body, method); } catch (e) { showToast((e as Error).message); return null; }
 }
 
@@ -67,7 +70,7 @@ function ConfirmDialog(p: { req: ConfirmReq; onClose: () => void }) {
 }
 
 let openConfirm: (r: ConfirmReq) => void = () => {};
-const confirmOp = (r: ConfirmReq) => openConfirm(r);
+export const confirmOp = (r: ConfirmReq) => openConfirm(r);
 
 // ---------------- 本体 ----------------
 export function AdminConsole(p: { section?: string; id?: string }) {
@@ -100,6 +103,8 @@ export function AdminConsole(p: { section?: string; id?: string }) {
         {sec === 'grant' && <GrantAll />}
         {sec === 'gacha' && <Gacha />}
         {sec === 'actionfx' && <FxAdmin can={can} />}
+        {sec === 'characters' && <CharactersAdmin can={can} />}
+        {sec === 'assets' && <AssetsAdmin />}
         {sec === 'matches' && <Matches id={p.id} />}
         {sec === 'settings' && <SettingsAdmin />}
         {sec === 'news' && <News />}
@@ -116,7 +121,7 @@ export function AdminConsole(p: { section?: string; id?: string }) {
 function Card(p: { label: string; value: ComponentChildren; sub?: ComponentChildren; tone?: string }) {
   return <div class={`adm-card ${p.tone ?? ''}`}><span>{p.label}</span><b>{p.value}</b>{p.sub && <small>{p.sub}</small>}</div>;
 }
-function Panel(p: { title: string; children: ComponentChildren; right?: ComponentChildren }) {
+export function Panel(p: { title: string; children: ComponentChildren; right?: ComponentChildren }) {
   return <section class="adm-panel"><div class="adm-ph"><h2>{p.title}</h2><span class="adm-sp" />{p.right}</div>{p.children}</section>;
 }
 

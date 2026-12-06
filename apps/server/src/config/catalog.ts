@@ -6,7 +6,7 @@ export const RARITIES: Rarity[] = ['N', 'R', 'SR', 'SSR', 'UR', 'LR'];
 
 export interface Character {
   id: string; name: string; rarity: Rarity; world: string; attribute: string; profile: string; birthday: string;
-  acquisition: 'gacha' | 'initial' | 'event'; releaseStatus: 'released';
+  acquisition: 'gacha' | 'initial' | 'event'; releaseStatus: 'released' | 'hidden';
 }
 
 const C = (id: string, name: string, rarity: Rarity, world: string, attribute: string, profile: string, birthday: string, acquisition: Character['acquisition'] = 'gacha'): Character =>

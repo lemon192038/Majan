@@ -16,10 +16,11 @@ import {
   GameSettings, RuntimeBanner, RuntimeFx, banners, fxItems, mergeSettings, saveKey, settings, validateBanners, validateFx, validateSettings,
 } from './config/runtime.js';
 import { ApiError, MSG, err, verifyPassword } from './util.js';
+import type { CharStatus, Content } from './content.js';
 
 export type Role = 'super_admin' | 'admin' | 'moderator' | 'user';
 export const ROLES: Role[] = ['super_admin', 'admin', 'moderator', 'user'];
-export const PERMS = ['dashboard', 'players.view', 'players.suspend', 'players.delete', 'economy', 'gacha', 'actionfx', 'ranking', 'matches', 'settings', 'news', 'events', 'reports', 'backup'] as const;
+export const PERMS = ['dashboard', 'players.view', 'players.suspend', 'players.delete', 'economy', 'gacha', 'actionfx', 'ranking', 'matches', 'settings', 'news', 'events', 'reports', 'backup', 'content'] as const;
 export type Perm = typeof PERMS[number] | 'roles';
 const MODERATOR_PERMS: Perm[] = ['dashboard', 'players.view', 'players.suspend', 'reports', 'matches'];
 export const DEFAULT_ADMIN_PERMS: Perm[] = ['dashboard', 'players.view', 'players.suspend', 'economy', 'news', 'events', 'reports', 'matches'];
@@ -43,7 +44,7 @@ export interface ErrorEntry { at: number; path: string; message: string }
 
 const ROLE_JA: Record<Role, string> = { super_admin: 'SUPER_ADMIN', admin: 'ADMIN', moderator: 'MODERATOR', user: 'USER' };
 
-export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: ErrorEntry[], startedAt: number) {
+export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: ErrorEntry[], startedAt: number, content: Content) {
   const str = (v: unknown, name: string, max = 2000) => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw err(400, 'invalid', `${name}を入力してください。`); return v.trim(); };
   const reasonOf = (c: Ctx) => str(c.body.reason, '変更理由', 300);
   const int = (v: unknown, name: string, min = -1e9, max = 1e9) => { const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) throw err(400, 'invalid', `${name}が不正です。`); return n; };
@@ -309,6 +310,73 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
     await saveKey(db, 'banners', list, s.id);
     await audit(s.id, 'banners', null, { count: list.length }, before, list, reason);
     return { ok: true, banners: banners() };
+  });
+
+  // ---------------- ノーコード コンテンツ制作（D-060） ----------------
+  // 素材
+  route('GET', '/api/admin/assets', true, async (c) => { await staff(c, 'content'); return { items: await content.listAssets(c.query.get('q') ?? '', c.query.get('kind') ?? ''), storage: content.blobs.kind }; });
+  route('POST', '/api/admin/assets', true, async (c) => {
+    const s = await staff(c, 'content');
+    const a = await content.upload(s.id, c.body);
+    await audit(s.id, 'asset_upload', null, { id: a.id, kind: a.kind, size: a.size }, null, a.name, null);
+    return a;
+  });
+  route('PUT', '/api/admin/assets/:id', true, async (c) => { const s = await staff(c, 'content'); const a = await content.updateAsset(c.params[0], c.body); await audit(s.id, 'asset_update', null, { id: a.id }, null, a.name, null); return a; });
+  route('GET', '/api/admin/assets/:id/usage', true, async (c) => { await staff(c, 'content'); return { usage: await content.usage(c.params[0]) }; });
+  route('DELETE', '/api/admin/assets/:id', true, async (c) => { const s = await staff(c, 'content'); await content.deleteAsset(c.params[0]); await audit(s.id, 'asset_delete', null, { id: c.params[0] }, null, null, null); return { ok: true }; });
+  // レアリティ
+  route('GET', '/api/admin/rarities', true, async (c) => { await staff(c, 'content'); return { items: content.rarities() }; });
+  route('PUT', '/api/admin/rarities', true, async (c) => {
+    const s = await staff(c, 'content');
+    const r = await content.saveRarities(s.id, c.body.items);
+    await audit(s.id, 'rarities', null, null, r.before, r.after, typeof c.body.reason === 'string' ? c.body.reason.slice(0, 300) : null);
+    return { items: r.after };
+  });
+  // キャラクター
+  const withOwned = async (x: { id: string }) => ({ ...x, owned: await content.ownedCount(x.id), banners: banners().filter((b) => b.kind === 'character' && b.items?.includes(x.id)).map((b) => b.id) });
+  route('GET', '/api/admin/characters', true, async (c) => { await staff(c, 'content'); return { items: await Promise.all(content.chars().map(withOwned)), rarities: content.rarities() }; });
+  route('POST', '/api/admin/characters', true, async (c) => { const s = await staff(c, 'content'); const ch = await content.createChar(s.id, c.body); await audit(s.id, 'char_create', null, { id: ch.id }, null, ch.name, null); return withOwned(ch); });
+  route('PUT', '/api/admin/characters/:id', true, async (c) => {
+    const s = await staff(c, 'content');
+    const r = await content.updateChar(s.id, c.params[0], c.body);
+    await audit(s.id, 'char_update', null, { id: r.after.id }, r.before, r.after, null);
+    return withOwned(r.after);
+  });
+  route('POST', '/api/admin/characters/:id/duplicate', true, async (c) => { const s = await staff(c, 'content'); const ch = await content.duplicateChar(s.id, c.params[0]); await audit(s.id, 'char_create', null, { id: ch.id, from: c.params[0] }, null, ch.name, null); return withOwned(ch); });
+  route('POST', '/api/admin/characters/:id/status', true, async (c) => {
+    const s = await staff(c, 'content');
+    const r = await content.setStatus(s.id, c.params[0], c.body.status as CharStatus);
+    await audit(s.id, 'char_status', null, { id: c.params[0] }, r.before, r.after, null);
+    return withOwned(r.char);
+  });
+  route('DELETE', '/api/admin/characters/:id', true, async (c) => {
+    const s = await staff(c, 'content');
+    const ch = await content.deleteChar(s.id, c.params[0]);
+    // 削除したキャラはガチャの排出対象からも外す
+    const list = banners().map((b) => (b.items?.includes(ch.id) ? { ...b, items: b.items.filter((x) => x !== ch.id) } : b));
+    if (list.some((b, i) => b !== banners()[i])) await saveKey(db, 'banners', list, s.id);
+    await audit(s.id, 'char_delete', null, { id: ch.id }, ch, null, null);
+    return { ok: true };
+  });
+  /** ガチャへの登録: 恒常ガチャ（排出対象リストなし）は inStandard、リスト指定のガチャは items に追加/削除 */
+  route('POST', '/api/admin/characters/:id/gacha', true, async (c) => {
+    const s = await staff(c, 'gacha');
+    await staff(c, 'content');
+    const ch = content.charOf(c.params[0]);
+    const on = c.body.on === true;
+    const b = banners().find((x) => x.id === c.body.bannerId && x.kind === 'character');
+    if (!b) throw err(400, 'invalid', 'キャラクターガチャを選択してください。');
+    if (on && ch.status !== 'published') throw err(400, 'invalid', '公開中のキャラクターのみガチャに登録できます。');
+    if (!b.items?.length) {
+      await content.updateChar(s.id, ch.id, { ...ch, inStandard: on, version: ch.version });
+    } else {
+      const items = on ? [...new Set([...b.items, ch.id])] : b.items.filter((x) => x !== ch.id);
+      const list = banners().map((x) => (x.id === b.id ? { ...x, items } : x));
+      validateBanners(list);
+      await saveKey(db, 'banners', list, s.id);
+    }
+    await audit(s.id, 'char_gacha', null, { id: ch.id, banner: b.id }, null, on, null);
+    return withOwned(content.charOf(ch.id));
   });
 
   route('GET', '/api/admin/actionfx', true, async (c) => { await staff(c, 'actionfx'); return { items: fxItems() }; });

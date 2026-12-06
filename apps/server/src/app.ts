@@ -23,7 +23,7 @@ export function createApp(opts: AppOptions) {
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
     const r = await core.handleApi(new Request(`http://local${req.url}`, { method: req.method, headers, body }), req.socket.remoteAddress ?? '');
     res.writeHead(r.status, Object.fromEntries(r.headers));
-    res.end(await r.text());
+    res.end(Buffer.from(await r.arrayBuffer()));
   }
 
   async function serveStatic(path: string, res: ServerResponse) {
@@ -55,7 +55,7 @@ export function createApp(opts: AppOptions) {
 
 function readBody(req: IncomingMessage): Promise<string> {
   // 管理API（演出一覧の一括保存など）は大きめ、それ以外は 64KB まで
-  const limit = (req.url ?? '').startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024;
+  const limit = (req.url ?? '').split('?')[0] === '/api/admin/assets' ? 6 * 1024 * 1024 : (req.url ?? '').startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024;
   return new Promise((resolve, reject) => {
     let size = 0; const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => { size += c.length; if (size > limit) { reject(err(413, 'too_large', MSG.invalid)); req.destroy(); } else chunks.push(c); });

@@ -298,4 +298,43 @@ INSERT INTO audit_log (actor_id, action, target_id, detail, created_at, before_v
   FROM accounts WHERE id = 3 AND public_id = '562816109' AND display_name = 'admin' AND role = 'super_admin';
 `,
   },
+  {
+    id: 7,
+    name: 'content_studio',
+    sql: `
+-- ノーコード コンテンツ制作（D-060）。素材の実体は BlobStore（R2 または admin_asset_blobs）、DB はメタデータ
+CREATE TABLE IF NOT EXISTS admin_assets (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size BIGINT NOT NULL,
+  width INT,
+  height INT,
+  sha256 TEXT NOT NULL,
+  tags TEXT NOT NULL DEFAULT '[]',
+  storage TEXT NOT NULL DEFAULT 'db',
+  created_by BIGINT,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  deleted_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS admin_assets_kind ON admin_assets (kind);
+CREATE TABLE IF NOT EXISTS admin_asset_blobs (
+  asset_id TEXT PRIMARY KEY,
+  data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_characters (
+  id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  version INT NOT NULL DEFAULT 1,
+  created_by BIGINT,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  updated_by BIGINT,
+  deleted_at BIGINT
+);
+`,
+  },
 ];

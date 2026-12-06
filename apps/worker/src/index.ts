@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { bufferedSocket, createCore } from '../../server/src/core.js';
 import { openPostgres } from '../../server/src/db/postgres.js';
+import type { BlobStore } from '../../server/src/content.js';
 
 export interface Env {
   HUB: DurableObjectNamespace<Hub>;
@@ -9,11 +10,23 @@ export interface Env {
   DATABASE_URL?: string;
   /** Cloudflare Hyperdrive（Supabase への接続プール。あれば最優先） */
   HYPERDRIVE?: Hyperdrive;
+  /** 素材ファイル用 R2 バケット（任意。未設定なら DB に保存） D-060 */
+  ASSET_BUCKET?: R2Bucket;
   /** DB 接続プール上限（既定 5） */
   DB_POOL_MAX?: string;
 }
 
 type Core = ReturnType<typeof createCore>;
+
+/** 素材ファイルを R2 に保存（wrangler.toml に ASSET_BUCKET を設定した場合） */
+function r2Store(bucket: R2Bucket): BlobStore {
+  return {
+    kind: 'r2',
+    async put(key, bytes, mime) { await bucket.put(`assets/${key}`, bytes, { httpMetadata: { contentType: mime } }); },
+    async get(key) { const o = await bucket.get(`assets/${key}`); return o ? new Uint8Array(await o.arrayBuffer()) : null; },
+    async del(key) { await bucket.delete(`assets/${key}`); },
+  };
+}
 
 /** エントリ: 静的ファイルは Assets、API と WebSocket は単一の Hub Durable Object へ中継 */
 export default {
@@ -45,7 +58,7 @@ export class Hub extends DurableObject<Env> {
       this.core = (async () => {
         let last: unknown;
         for (const url of urls) {
-          try { return createCore({ db: await openPostgres(url, { max }) }); } catch (e) { last = e; console.error('db candidate failed', (e as Error).message); }
+          try { return createCore({ db: await openPostgres(url, { max }), ...(this.env.ASSET_BUCKET ? { blobs: r2Store(this.env.ASSET_BUCKET) } : {}) }); } catch (e) { last = e; console.error('db candidate failed', (e as Error).message); }
         }
         throw last;
       })();

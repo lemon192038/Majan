@@ -103,9 +103,10 @@ const RC: Record<string, string> = { N: '#9aa0aa', R: '#4cc36a', SR: '#4a90ff', 
 
 /** 立ち絵のあるキャラ（docs/assets/character_sheet.jpg から scripts/crop_characters.py で生成） */
 const ART = new Set('rino misaki yui ren noa yuma amane mio philia lisette albert mireille celestia nox elsia asteria kohaku chiyo momiji hayate tamamo shion amaterasu airi no07 rei seraphim meru victoria pipi edgar luciela veronica evangeline lucien chronoa alicia michael nova iris'.split(' '));
-export const hasArt = (id: string) => ART.has(id);
+/** 管理者作成キャラ（D-060）は素材URL（art/face）をカタログから使う */
+export const hasArt = (id: string) => ART.has(id) || !!(charById(id) as any)?.art;
 const BASE = (import.meta as any).env?.BASE_URL ?? '/';
-export const artUrl = (id: string, face = false) => `${BASE}chars/${id}${face ? '_face' : ''}.webp`;
+export const artUrl = (id: string, face = false) => { const c = charById(id) as any; if (c?.art) return face ? (c.face ?? c.art) : c.art; return `${BASE}chars/${id}${face ? '_face' : ''}.webp`; };
 
 /** 立ち絵が未作成のキャラ用の補完イラスト（世界観色のシルエット＋属性） */
 function Silhouette(p: { id: string; face?: boolean }) {
@@ -123,7 +124,7 @@ function Silhouette(p: { id: string; face?: boolean }) {
 
 /** 立ち絵のみ（枠なし）。カットイン・結果画面用 */
 export function CharaArt(p: { id: string; class?: string }) {
-  return ART.has(p.id) ? <img class={`chara-art ${p.class ?? ''}`} src={artUrl(p.id)} alt={charById(p.id)?.name ?? ''} draggable={false} />
+  return hasArt(p.id) ? <img class={`chara-art ${p.class ?? ''}`} src={artUrl(p.id)} alt={charById(p.id)?.name ?? ''} draggable={false} />
     : <div class={`chara-art sil ${p.class ?? ''}`} style={{ background: WORLD_BG[charById(p.id)?.world ?? ''] ?? WORLD_BG['その他'] }}><Silhouette id={p.id} /></div>;
 }
 
@@ -137,7 +138,7 @@ export function Chara(p: { id: string; costumeId?: string; w?: number; h?: numbe
   return (
     <div class={`chara ${c.rarity} ${p.locked ? 'locked' : ''} ${face ? 'is-face' : 'is-full'} ${p.class ?? ''}`} onClick={p.onClick}
       style={{ width: p.w, height: p.h, '--rc': RC[c.rarity], '--bg': WORLD_BG[c.world] ?? WORLD_BG['その他'] } as any} role="img" aria-label={c.name}>
-      {ART.has(c.id) ? <img class="art" src={artUrl(c.id, face)} alt="" loading="lazy" draggable={false} /> : <Silhouette id={c.id} face={face} />}
+      {hasArt(c.id) ? <img class="art" src={artUrl(c.id, face)} alt="" loading="lazy" draggable={false} /> : <Silhouette id={c.id} face={face} />}
       {special && <div class="cos-mark" title={cos.name}>✦</div>}
       {p.children}
       {p.showName !== false && <div class="nm"><span class={`rar ${c.rarity}`}>{c.rarity}</span> {c.name}{special ? `（${cos.name}）` : ''}</div>}

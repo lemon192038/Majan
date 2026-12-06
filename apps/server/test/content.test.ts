@@ -1,0 +1,120 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AddressInfo } from 'node:net';
+import { openPglite } from '../src/db/pglite.js';
+import { createApp } from '../src/app.js';
+import { imageSize, sniff } from '../src/content.js';
+
+// 1x1 透過PNG
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+let base = '';
+let app: ReturnType<typeof createApp>;
+beforeAll(async () => {
+  app = createApp({ db: await openPglite() });
+  await new Promise<void>((r) => app.server.listen(0, r));
+  base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+});
+afterAll(async () => { app.server.close(); for (const r of app.mm.rooms.values()) r.dispose(); await app.db.close(); });
+
+async function api(path: string, opts: { method?: string; body?: unknown; token?: string } = {}) {
+  const res = await fetch(base + path, { method: opts.method ?? (opts.body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  return { status: res.status, data: await res.json() };
+}
+async function user(name: string) {
+  const r = await api('/api/auth/register', { body: { name, password: 'password123' } });
+  return r.data as { token: string; account: { id: number } };
+}
+
+describe('ファイル判定', () => {
+  it('先頭バイトで形式を判定し、SVG/HTML は拒否', () => {
+    expect(sniff(new Uint8Array(Buffer.from(PNG, 'base64')))).toBe('image/png');
+    expect(imageSize(new Uint8Array(Buffer.from(PNG, 'base64')), 'image/png')).toEqual({ w: 1, h: 1 });
+    expect(sniff(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'))).toBeNull();
+    expect(sniff(new TextEncoder().encode('<html><body>hello world</body></html>'))).toBeNull();
+  });
+});
+
+describe('コンテンツ制作（D-060）', () => {
+  let sup: Awaited<ReturnType<typeof user>>, u: Awaited<ReturnType<typeof user>>;
+  let img = '';
+  beforeAll(async () => {
+    sup = await user('studio_boss');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(sup.account.id);
+    u = await user('studio_user');
+  });
+
+  it('素材: 一般ユーザーは操作不可。管理者はアップロード・検索・配信できる', async () => {
+    expect((await api('/api/admin/assets', { token: u.token, body: { kind: 'character', name: 'x', data: PNG } })).status).toBe(403);
+    expect((await api('/api/admin/assets', { token: u.token })).status).toBe(403);
+    const bad = await api('/api/admin/assets', { token: sup.token, body: { kind: 'character', name: 'svg', data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>').toString('base64') } });
+    expect(bad.status).toBe(400);
+    expect((await api('/api/admin/assets', { token: sup.token, body: { kind: 'se', name: '音のはず', data: PNG } })).status).toBe(400); // 種類と中身の不一致
+    const up = await api('/api/admin/assets', { token: sup.token, body: { kind: 'character', name: 'テスト立ち絵', tags: 'テスト, 立ち絵', data: `data:image/png;base64,${PNG}` } });
+    expect(up.status).toBe(200);
+    expect(up.data).toMatchObject({ mime: 'image/png', width: 1, height: 1, tags: ['テスト', '立ち絵'] });
+    img = up.data.id;
+    const list = await api('/api/admin/assets?q=立ち絵', { token: sup.token });
+    expect(list.data.items.map((a: { id: string }) => a.id)).toContain(img);
+    const res = await fetch(`${base}/api/assets/${img}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(Buffer.from(await res.arrayBuffer()).toString('base64')).toBe(PNG);
+    expect((await fetch(`${base}/api/assets/a_000000000000000000000000`)).status).toBe(404);
+  });
+
+  it('キャラクター: 作成→公開→カタログ・恒常ガチャへ合流→所持者がいれば削除不可', async () => {
+    expect((await api('/api/admin/characters', { token: u.token, body: { name: 'x' } })).status).toBe(403);
+    const c = await api('/api/admin/characters', { token: sup.token, body: { name: '星詠みのテスト', rarity: 'MR', world: 'ファンタジー', attribute: '星', description: '説明', tags: ['新キャラ'] } });
+    expect(c.status).toBe(200);
+    const id = c.data.id as string;
+    expect(c.data.status).toBe('draft');
+    // 下書きはカタログに出ない
+    expect((await api('/api/catalog')).data.characters.some((x: { id: string }) => x.id === id)).toBe(false);
+    // 画像なしでは公開できない
+    expect((await api(`/api/admin/characters/${id}/status`, { token: sup.token, body: { status: 'published' } })).status).toBe(400);
+    const up = await api(`/api/admin/characters/${id}`, { method: 'PUT', token: sup.token, body: { ...c.data, images: { art: img, thumb: img }, fx: { showMs: 4000, pos: 'left', scale: 1.2, order: 1 } } });
+    expect(up.status).toBe(200);
+    expect(up.data.version).toBe(2);
+    // 古い version での更新は競合
+    expect((await api(`/api/admin/characters/${id}`, { method: 'PUT', token: sup.token, body: { ...c.data, version: 1 } })).status).toBe(409);
+    expect((await api(`/api/admin/characters/${id}/status`, { token: sup.token, body: { status: 'published' } })).status).toBe(200);
+    const cat = (await api('/api/catalog')).data;
+    const ch = cat.characters.find((x: { id: string }) => x.id === id);
+    expect(ch).toMatchObject({ name: '星詠みのテスト', rarity: 'LR', rarityLabel: 'MR', custom: true, art: `/api/assets/${img}`, acquisition: 'event' });
+    expect(cat.costumes.some((x: { id: string }) => x.id === `${id}_default`)).toBe(true);
+    expect(cat.rarities.map((r: { id: string }) => r.id)).toEqual(expect.arrayContaining(['N', 'LR', 'MR', 'EX', 'SP']));
+    // 恒常ガチャへ登録 → 提供割合に入る
+    expect((await api(`/api/admin/characters/${id}/gacha`, { token: sup.token, body: { bannerId: 'standard', on: true } })).status).toBe(200);
+    const std = (await api('/api/catalog')).data.banners.find((b: { id: string }) => b.id === 'standard');
+    expect(std.items.some((x: { itemId: string }) => x.itemId === id)).toBe(true);
+    expect(std.items.reduce((a: number, x: { rate: number }) => a + x.rate, 0)).toBeCloseTo(100, 6);
+    // 使用中の素材は削除不可
+    const del = await api(`/api/admin/assets/${img}`, { method: 'DELETE', token: sup.token });
+    expect(del.status).toBe(409);
+    expect((await api(`/api/admin/assets/${img}/usage`, { token: sup.token })).data.usage[0]).toMatchObject({ type: 'character', id });
+    // 複製
+    const dup = await api(`/api/admin/characters/${id}/duplicate`, { token: sup.token, body: {} });
+    expect(dup.data).toMatchObject({ status: 'draft', name: '星詠みのテスト（複製）' });
+    expect((await api(`/api/admin/characters/${dup.data.id}`, { method: 'DELETE', token: sup.token })).status).toBe(200);
+    // 所持者がいると削除・下書き戻し不可、非公開は可（所持者の表示は維持）
+    await app.db.prepare("INSERT INTO inventory (account_id, item_type, item_id, acquired_at, source) VALUES (?, 'character', ?, ?, 'test')").run(u.account.id, id, Date.now());
+    expect((await api(`/api/admin/characters/${id}`, { method: 'DELETE', token: sup.token })).status).toBe(409);
+    expect((await api(`/api/admin/characters/${id}/status`, { token: sup.token, body: { status: 'draft' } })).status).toBe(409);
+    expect((await api(`/api/admin/characters/${id}/status`, { token: sup.token, body: { status: 'hidden' } })).status).toBe(200);
+    const after = (await api('/api/catalog')).data;
+    expect(after.characters.find((x: { id: string }) => x.id === id)).toMatchObject({ releaseStatus: 'hidden', acquisition: 'event' });
+    expect(after.banners.find((b: { id: string }) => b.id === 'standard').items.some((x: { itemId: string }) => x.itemId === id)).toBe(false);
+  });
+
+  it('レアリティ: 追加・編集でき、初期レアリティと使用中のものは削除不可', async () => {
+    const cur = (await api('/api/admin/rarities', { token: sup.token })).data.items;
+    const add = [...cur, { id: 'GOD', label: 'GOD', base: 'LR', color: '#ff00ff', frame: 'rainbow', bgEffect: 'galaxy', rate: 0.1 }];
+    const r = await api('/api/admin/rarities', { method: 'PUT', token: sup.token, body: { items: add } });
+    expect(r.status).toBe(200);
+    expect(r.data.items.at(-1)).toMatchObject({ id: 'GOD', base: 'LR' });
+    expect((await api('/api/admin/rarities', { method: 'PUT', token: sup.token, body: { items: add.filter((x: { id: string }) => x.id !== 'MR') } })).status).toBe(400);
+    expect((await api('/api/admin/rarities', { method: 'PUT', token: sup.token, body: { items: [...add, { ...add[0], id: 'BAD', base: 'XX' }] } })).status).toBe(400);
+    expect((await api('/api/admin/rarities', { method: 'PUT', token: u.token, body: { items: add } })).status).toBe(403);
+  });
+});
