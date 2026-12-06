@@ -15,7 +15,7 @@ import { CURRENT_SEASON, TIERS } from './config/progression.js';
 import {
   GameSettings, RuntimeBanner, RuntimeFx, banners, fxItems, poolOf, mergeSettings, saveKey, settings, validateBanners, validateFx, validateSettings,
 } from './config/runtime.js';
-import { ApiError, MSG, err, verifyPassword } from './util.js';
+import { ApiError, MSG, RateLimiter, err, verifyPassword } from './util.js';
 import type { CharStatus, Content } from './content.js';
 import type { AnimStatus, Animations } from './animations.js';
 
@@ -305,8 +305,10 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
   const autoPools = () => Object.fromEntries(banners().map((b) => [b.id, RARITIES.flatMap((r) => poolOf({ ...b, items: undefined, weights: undefined }, r))]));
   route('GET', '/api/admin/banners', true, async (c) => { await staff(c, 'gacha'); return { banners: banners(), autoPools: autoPools() }; });
   // テスト抽選（D-067）: 保存前の設定でも本番と同じ抽選関数で試せる。CC・所持品・天井・履歴は変更しない
+  const testLimiter = new RateLimiter(20, 0.2);
   route('POST', '/api/admin/gacha/test', true, async (c) => {
     const s = await staff(c, 'gacha');
+    if (!testLimiter.take(`t:${s.id}`, c.body.sims ? 5 : 1)) throw err(429, 'rate', 'テスト抽選の実行が多すぎます。少し待ってから再度お試しください。');
     const b = (c.body.banner ?? banners().find((x) => x.id === c.body.bannerId)) as RuntimeBanner | undefined;
     if (!b || typeof b !== 'object') throw err(404, 'not_found', 'ガチャが見つかりません。');
     try { validateBanners([b]); } catch (e) { throw configError(e); }

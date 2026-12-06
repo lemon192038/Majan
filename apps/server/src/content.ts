@@ -120,7 +120,7 @@ export function validateRarities(list: unknown): RarityDef[] {
     if (!FRAMES.includes(x.frame) || !BG_EFFECTS.includes(x.bgEffect)) throw err(400, 'invalid', `${id}: 枠・背景エフェクトが不正です。`);
     const rate = Number(x.rate);
     if (!(rate >= 0 && rate <= 100)) throw err(400, 'invalid', `${id}: 初期排出確率は0〜100%です。`);
-    return { id, label: txt(x.label, 'レアリティ名', 12, true), base: x.base, color: x.color, frame: x.frame, bgEffect: x.bgEffect, icon: typeof x.icon === 'string' && x.icon ? x.icon : null, rate, introAnim: typeof x.introAnim === 'string' && /^an_[0-9a-f]{16}$/.test(x.introAnim) ? x.introAnim : null, builtin: DEFAULT_RARITIES.some((d) => d.id === id) || undefined, order: i } as RarityDef;
+    return { id, label: txt(x.label, 'レアリティ名', 12, true), base: x.base, color: x.color, frame: x.frame, bgEffect: x.bgEffect, icon: typeof x.icon === 'string' && /^a_[0-9a-f]{24}$/.test(x.icon) ? x.icon : null, rate, introAnim: typeof x.introAnim === 'string' && /^an_[0-9a-f]{16}$/.test(x.introAnim) ? x.introAnim : null, builtin: DEFAULT_RARITIES.some((d) => d.id === id) || undefined, order: i } as RarityDef;
   });
   for (const d of DEFAULT_RARITIES) if (!ids.has(d.id)) throw err(400, 'invalid', `初期レアリティ ${d.id} は削除できません（非表示にする場合は使わないでください）。`);
   return out;
@@ -275,7 +275,7 @@ export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
       name: txt(x.name, 'キャラクター名', 30, true), description: txt(x.description, '説明', 300), profile: txt(x.profile, 'プロフィール', 1000),
       world: WORLDS.includes(world) ? world : world, faction: txt(x.faction, '勢力', 30), attribute: txt(x.attribute, '属性', 10) || '無', tags: cleanTags(x.tags),
       rarity, birthday: txt(x.birthday, '誕生日', 10), images, inStandard: x.inStandard === true,
-      fx: { introAnim: typeof fx.introAnim === 'string' && fx.introAnim ? fx.introAnim.slice(0, 60) : null, effect: typeof fx.effect === 'string' && fx.effect ? fx.effect.slice(0, 60) : null, showMs: num(fx.showMs, 3000, 500, 15000, '表示時間(ms)'), pos, scale: num(fx.scale, 1, 0.3, 3, '表示サイズ'), order: num(fx.order, 100, 0, 100000, '表示順') },
+      fx: { introAnim: typeof fx.introAnim === 'string' && /^an_[0-9a-f]{16}$/.test(fx.introAnim) ? fx.introAnim : null, effect: typeof fx.effect === 'string' && /^an_[0-9a-f]{16}$/.test(fx.effect) ? fx.effect : null, showMs: num(fx.showMs, 3000, 500, 15000, '表示時間(ms)'), pos, scale: num(fx.scale, 1, 0.3, 3, '表示サイズ'), order: num(fx.order, 100, 0, 100000, '表示順') },
     };
   }
   const charOf = (id: string) => { const c = state.chars.find((x) => x.id === id); if (!c) throw err(404, 'not_found', 'キャラクターが見つかりません。'); return c; };

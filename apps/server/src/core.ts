@@ -73,7 +73,12 @@ export function createCore(opts: CoreOptions) {
     // 管理者権限は名前では付与しない（D-055: 権限はサーバー側の accounts.role のみ）
     return await acc.register(db, c.body.name, c.body.password);
   });
-  route('POST', '/api/auth/login', false, async (c) => await acc.login(db, c.body.name, c.body.password));
+  // 総当たり対策（D-068）: アカウント名ごとに 10回＋1分に1回まで（成功・失敗とも消費）
+  const loginLimiter = new RateLimiter(10, 1 / 60);
+  route('POST', '/api/auth/login', false, async (c) => {
+    if (typeof c.body.name === 'string' && !loginLimiter.take(`n:${c.body.name.trim().toLowerCase()}`)) throw err(429, 'rate', 'ログインの試行回数が多すぎます。しばらく待ってから再度お試しください。');
+    return await acc.login(db, c.body.name, c.body.password);
+  });
   route('POST', '/api/auth/logout', true, async (c) => { await acc.logout(db, c.token!); return { ok: true }; });
 
   // ---- 自分 ----
