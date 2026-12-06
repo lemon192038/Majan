@@ -17,6 +17,7 @@ import {
 } from './config/runtime.js';
 import { ApiError, MSG, err, verifyPassword } from './util.js';
 import type { CharStatus, Content } from './content.js';
+import type { AnimStatus, Animations } from './animations.js';
 
 export type Role = 'super_admin' | 'admin' | 'moderator' | 'user';
 export const ROLES: Role[] = ['super_admin', 'admin', 'moderator', 'user'];
@@ -44,7 +45,7 @@ export interface ErrorEntry { at: number; path: string; message: string }
 
 const ROLE_JA: Record<Role, string> = { super_admin: 'SUPER_ADMIN', admin: 'ADMIN', moderator: 'MODERATOR', user: 'USER' };
 
-export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: ErrorEntry[], startedAt: number, content: Content) {
+export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: ErrorEntry[], startedAt: number, content: Content, anims: Animations) {
   const str = (v: unknown, name: string, max = 2000) => { if (typeof v !== 'string' || !v.trim() || v.length > max) throw err(400, 'invalid', `${name}を入力してください。`); return v.trim(); };
   const reasonOf = (c: Ctx) => str(c.body.reason, '変更理由', 300);
   const int = (v: unknown, name: string, min = -1e9, max = 1e9) => { const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) throw err(400, 'invalid', `${name}が不正です。`); return n; };
@@ -378,6 +379,25 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
     await audit(s.id, 'char_gacha', null, { id: ch.id, banner: b.id }, null, on, null);
     return withOwned(content.charOf(ch.id));
   });
+
+  // アニメーション制作（D-061）
+  const animOut = (a: { id: string }) => ({ ...a, usedBy: anims.usedBy(a.id) });
+  route('GET', '/api/admin/animations', true, async (c) => { await staff(c, 'content'); return { items: anims.list().map(animOut) }; });
+  route('POST', '/api/admin/animations', true, async (c) => { const s = await staff(c, 'content'); const a = await anims.create(s.id, c.body); await audit(s.id, 'anim_create', null, { id: a.id }, null, a.name, null); return animOut(a); });
+  route('PUT', '/api/admin/animations/:id', true, async (c) => {
+    const s = await staff(c, 'content');
+    const r = await anims.update(s.id, c.params[0], c.body);
+    await audit(s.id, 'anim_update', null, { id: r.after.id }, { name: r.before.name, version: r.before.version }, { name: r.after.name, version: r.after.version }, null);
+    return animOut(r.after);
+  });
+  route('POST', '/api/admin/animations/:id/duplicate', true, async (c) => { const s = await staff(c, 'content'); const a = await anims.duplicate(s.id, c.params[0]); await audit(s.id, 'anim_create', null, { id: a.id, from: c.params[0] }, null, a.name, null); return animOut(a); });
+  route('POST', '/api/admin/animations/:id/status', true, async (c) => {
+    const s = await staff(c, 'content');
+    const r = await anims.setStatus(s.id, c.params[0], c.body.status as AnimStatus);
+    await audit(s.id, 'anim_status', null, { id: c.params[0] }, r.before, r.after, null);
+    return animOut(r.anim);
+  });
+  route('DELETE', '/api/admin/animations/:id', true, async (c) => { const s = await staff(c, 'content'); const a = await anims.remove(s.id, c.params[0]); await audit(s.id, 'anim_delete', null, { id: a.id }, a.name, null, null); return { ok: true }; });
 
   route('GET', '/api/admin/actionfx', true, async (c) => { await staff(c, 'actionfx'); return { items: fxItems() }; });
   route('PUT', '/api/admin/actionfx', true, async (c) => {

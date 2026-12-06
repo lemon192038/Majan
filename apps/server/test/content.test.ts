@@ -118,3 +118,65 @@ describe('コンテンツ制作（D-060）', () => {
     expect((await api('/api/admin/rarities', { method: 'PUT', token: u.token, body: { items: add } })).status).toBe(403);
   });
 });
+
+describe('アニメーション制作（D-061）', () => {
+  let sup: Awaited<ReturnType<typeof user>>, u: Awaited<ReturnType<typeof user>>;
+  let img = '';
+  beforeAll(async () => {
+    sup = await user('anim_boss');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(sup.account.id);
+    u = await user('anim_user');
+    img = (await api('/api/admin/assets', { token: sup.token, body: { kind: 'logo', name: 'アニメ用ロゴ', data: PNG } })).data.id;
+  });
+
+  it('権限・入力検証・作成〜公開〜カタログ配信〜削除', async () => {
+    const body = { name: '登場演出A', dur: 2500, rarities: ['MR', 'nope'], logo: img, layers: [
+      { type: 'image', asset: img, start: 100, end: 2000, fadeIn: 200, fadeOut: 300, x: 0, y: -20, w: 60, scaleFrom: 2, scaleTo: 1, move: 'up', ease: 'back', glow: '#ffcc00' },
+      { type: 'text', text: '降臨', start: 500, end: 2500, w: 40, color: '#ff0000' },
+      { type: 'effect', effect: 'rays', start: 0, end: 1200 },
+    ], auto: { on: true, actions: ['riichi', 'bogus'], priority: 5 } };
+    expect((await api('/api/admin/animations', { token: u.token, body })).status).toBe(403);
+    expect((await api('/api/admin/animations', { token: u.token })).status).toBe(403);
+    // 不正値
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, name: '' } })).status).toBe(400);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, dur: 99999 } })).status).toBe(400);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'image', asset: img, start: 500, end: 400 }] } })).status).toBe(400);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'image', asset: img, start: 0, end: 500, fadeIn: 400, fadeOut: 400 }] } })).status).toBe(400);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'sound', asset: img, start: 0 }] } })).status).toBe(400); // 画像を効果音に
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'image', asset: 'a_000000000000000000000000', start: 0, end: 500 }] } })).status).toBe(404);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'image', x: 500, asset: img }] } })).status).toBe(400);
+    const c = await api('/api/admin/animations', { token: sup.token, body });
+    expect(c.status).toBe(200);
+    expect(c.data).toMatchObject({ status: 'draft', version: 1, rarities: ['MR'], auto: { on: true, actions: ['riichi'], priority: 5 } });
+    expect(c.data.layers).toHaveLength(3);
+    expect(c.data.layers[0]).toMatchObject({ scaleFrom: 2, move: 'up', ease: 'back', glow: '#ffcc00' });
+    const id = c.data.id;
+    // 下書きはカタログに出ない → 公開で出る
+    expect((await api('/api/catalog')).data.animations.some((a: { id: string }) => a.id === id)).toBe(false);
+    expect((await api(`/api/admin/animations/${id}/status`, { token: sup.token, body: { status: 'published' } })).status).toBe(200);
+    const pub = (await api('/api/catalog')).data.animations.find((a: { id: string }) => a.id === id);
+    expect(pub).toMatchObject({ name: '登場演出A', dur: 2500 });
+    expect(pub.created_by).toBeUndefined();
+    // 楽観ロック
+    expect((await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'PUT', body: { ...body, version: 1 } })).status).toBe(409);
+    const up = await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'PUT', body: { ...body, name: '登場演出B', version: 2 } });
+    expect(up.data).toMatchObject({ name: '登場演出B', version: 3 });
+    // 素材の使用箇所にアニメーションが出る
+    expect((await api(`/api/admin/assets/${img}/usage`, { token: sup.token })).data.usage).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'animation', id })]));
+    // 複製
+    const d = await api(`/api/admin/animations/${id}/duplicate`, { token: sup.token, body: {} });
+    expect(d.data).toMatchObject({ status: 'draft', name: '登場演出B（複製）' });
+    // キャラの専用登場演出に使われていると削除不可
+    const ch = await api('/api/admin/characters', { token: sup.token, body: { name: '演出テスト', rarity: 'N', fx: { introAnim: id } } });
+    expect(ch.status).toBe(200);
+    const list = await api('/api/admin/animations', { token: sup.token });
+    expect(list.data.items.find((a: { id: string }) => a.id === id).usedBy[0]).toContain('演出テスト');
+    expect((await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'DELETE' })).status).toBe(409);
+    expect((await api(`/api/admin/characters/${ch.data.id}`, { token: sup.token, method: 'DELETE' })).status).toBe(200);
+    expect((await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'DELETE' })).status).toBe(200);
+    expect((await api('/api/catalog')).data.animations.some((a: { id: string }) => a.id === id)).toBe(false);
+    // 監査ログ
+    const audit = await app.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action LIKE 'anim_%'").get() as { n: number };
+    expect(Number(audit.n)).toBeGreaterThanOrEqual(5);
+  });
+});

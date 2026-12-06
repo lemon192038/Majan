@@ -31,7 +31,7 @@ docs/             設計文書
 管理コンソールだけでキャラ・演出・ガチャを追加できるようにする。既存の静的カタログ・ガチャ・演出は維持し、管理者作成分を実行時に合流させる。
 - 共通基盤: 素材は BlobStore（R2 binding `ASSET_BUCKET` があれば R2、無ければ DB `admin_asset_blobs`）。配信 `/api/assets/:id`（先頭バイトで形式判定・nosniff・CSP sandbox・immutable キャッシュ）。権限は perm `content`（super_admin は自動付与）。
 - Phase 1 ✅ 素材管理・キャラ管理・レアリティ設定（MR/EX/SP 等は基準レアリティ N〜LR に対応付け）。公開でカタログ合流、ガチャ登録（恒常=inStandard / リスト指定ガチャ=items）。
-- Phase 2 アニメーション登録: `admin_animations`（JSON）。画像ごとの開始/終了/フェード/位置/サイズ/回転/透明度/移動/発光/揺れ/SE/BGM。共通プレイヤー（Web）で再生。
+- Phase 2 【済 D-061】アニメーション登録: `admin_animations`（JSON）。画像ごとの開始/終了/フェード/位置/サイズ/回転/透明度/移動/発光/揺れ/SE/BGM。共通プレイヤー（Web）で再生。
 - Phase 3 タイムライン UI（トラック=素材、クリップ=時間範囲、ドラッグ・コピー・レイヤー順・再生/一時停止/シーク）。データは Phase 2 と同一形式。
 - Phase 4 麻雀アクション自動挿入: アニメーションに actions[]・優先度・ランダム可否・自動挿入ON/OFF。対局の演出解決（resolveFx）で、装備が標準の場合に候補として使用（公開情報のみ・見た目だけ）。
 - Phase 5 ガチャ制作: 既存 RuntimeBanner を拡張（キャラ個別確率 `itemRates`、最低保証、排出制限、バナー画像/ロゴ、開始終了日時）。サーバー抽選・確率合計100%検証は既存を流用。

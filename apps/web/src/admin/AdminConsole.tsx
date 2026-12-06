@@ -6,6 +6,7 @@ import { ActionFxPlayer, FxIcon } from '../actionfx/ActionFxPlayer';
 import { StickView } from '../actionfx/StickView';
 import type { FxDef } from '../actionfx/data';
 import { AssetsAdmin, CharactersAdmin } from './ContentStudio';
+import { AnimationsAdmin } from './AnimStudio';
 
 /**
  * 管理コンソール（一般画面とは別レイアウト）。
@@ -27,6 +28,7 @@ const MENU: { k: string; label: string; icon: string; perm: string }[] = [
   { k: 'actionfx', label: '演出・アイテム', icon: '✨', perm: 'actionfx' },
   { k: 'characters', label: 'キャラクター管理', icon: '🧝', perm: 'content' },
   { k: 'assets', label: '演出素材管理', icon: '🗂', perm: 'content' },
+  { k: 'animations', label: 'アニメーション制作', icon: '🎬', perm: 'content' },
   { k: 'matches', label: '対局', icon: '🀄', perm: 'matches' },
   { k: 'settings', label: 'ゲーム設定', icon: '⚙', perm: 'settings' },
   { k: 'news', label: 'お知らせ', icon: '📢', perm: 'news' },
@@ -105,6 +107,7 @@ export function AdminConsole(p: { section?: string; id?: string }) {
         {sec === 'actionfx' && <FxAdmin can={can} />}
         {sec === 'characters' && <CharactersAdmin can={can} />}
         {sec === 'assets' && <AssetsAdmin />}
+        {sec === 'animations' && <AnimationsAdmin />}
         {sec === 'matches' && <Matches id={p.id} />}
         {sec === 'settings' && <SettingsAdmin />}
         {sec === 'news' && <News />}

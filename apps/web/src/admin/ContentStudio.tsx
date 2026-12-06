@@ -142,7 +142,7 @@ function AssetPicker(p: { kind: string; audio?: boolean; onPick: (id: string | n
   );
 }
 
-function AssetSlot(p: { label: string; kind: string; value: string | null; audio?: boolean; onChange: (id: string | null) => void }) {
+export function AssetSlot(p: { label: string; kind: string; value: string | null; audio?: boolean; onChange: (id: string | null) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div class="cs-slot">
@@ -214,6 +214,8 @@ export function CharactersAdmin(p: { can: (perm: string) => boolean }) {
 function CharEditor(p: { c: any; rarities: any[]; onClose: () => void; onSaved: () => void }) {
   const [c, setC] = useState<any>({ ...structuredClone(EMPTY), ...p.c, images: { ...EMPTY.images, ...p.c.images }, fx: { ...EMPTY.fx, ...p.c.fx }, tags: (p.c.tags ?? []).join(', ') });
   const [busy, setBusy] = useState(false);
+  const [anims, setAnims] = useState<any[]>([]);
+  useEffect(() => { void A('/api/admin/animations').then((r) => r && setAnims(r.items)); }, []);
   const set = (k: string, v: unknown) => setC({ ...c, [k]: v });
   const img = (k: string, v: string | null) => setC({ ...c, images: { ...c.images, [k]: v } });
   const fx = (k: string, v: unknown) => setC({ ...c, fx: { ...c.fx, [k]: v } });
@@ -256,7 +258,9 @@ function CharEditor(p: { c: any; rarities: any[]; onClose: () => void; onSaved: 
         <label>表示位置<select value={c.fx.pos} onChange={(e) => fx('pos', (e.target as HTMLSelectElement).value)}>{POS_JA.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
         <label>表示サイズ（倍率）<input type="number" min={0.3} max={3} step={0.05} value={c.fx.scale} onInput={(e) => fx('scale', Number((e.target as HTMLInputElement).value))} /></label>
         <label>表示順（小さいほど先）<input type="number" min={0} max={100000} value={c.fx.order} onInput={(e) => fx('order', Number((e.target as HTMLInputElement).value))} /></label>
-        <label class="full adm-muted">専用登場アニメーション・専用演出は「アニメーション制作」（次の段階で追加）で作成したものを選べるようになります。</label>
+        <label>専用登場アニメーション<select value={c.fx.introAnim ?? ''} onChange={(e) => fx('introAnim', (e.target as HTMLSelectElement).value || null)}><option value="">なし（標準演出）</option>{anims.map((a) => <option value={a.id}>{a.name}{a.status !== 'published' ? `（${STATUS_JA[a.status]}）` : ''}</option>)}</select></label>
+        <label>専用演出<select value={c.fx.effect ?? ''} onChange={(e) => fx('effect', (e.target as HTMLSelectElement).value || null)}><option value="">なし</option>{anims.map((a) => <option value={a.id}>{a.name}{a.status !== 'published' ? `（${STATUS_JA[a.status]}）` : ''}</option>)}</select></label>
+        <label class="full adm-muted">アニメーションは「アニメーション制作」で作成・公開したものを選べます（ゲーム内での自動再生は次の段階で有効になります）。</label>
       </div>
       <div class="adm-row">
         <button class="adm-btn primary" disabled={busy || !c.name.trim()} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>

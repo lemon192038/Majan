@@ -6,6 +6,7 @@ import * as social from './social.js';
 import { FX_DUP_POINTS, FX_EXCHANGE_COST } from './config/actionfx.js';
 import { bannerOpen, banners, ensureLoaded, fxItems, settings } from './config/runtime.js';
 import { ErrorEntry, isStaff, registerAdmin } from './admin.js';
+import { createAnimations } from './animations.js';
 import { createContent, dbBlobStore, type BlobStore } from './content.js';
 import { CHARACTERS, COSMETICS, COSTUMES, PHRASES, STAMPS, CHARACTER_PRICE, COSTUME_PRICE, EXCHANGE_COST, validateCatalog } from './config/catalog.js';
 import { CURRENT_SEASON, MISSIONS, TIERS } from './config/progression.js';
@@ -54,6 +55,7 @@ export function createCore(opts: CoreOptions) {
   const { db } = opts;
   /** ノーコード コンテンツ（素材・レアリティ・管理者作成キャラ） D-060 */
   const content = createContent(db, opts.blobs ?? dbBlobStore(db));
+  const anims = createAnimations(db, content);
   const mm = new MatchManager(db);
   social.setNotifier((id, payload) => mm.push(id, payload));
   const routes: { method: string; re: RegExp; auth: boolean; h: Handler }[] = [];
@@ -104,6 +106,7 @@ export function createCore(opts: CoreOptions) {
     lessons: LESSON_IDS,
     actionFx: { items: fxItems(), dupPoints: FX_DUP_POINTS, exchange: FX_EXCHANGE_COST },
     rarities: content.rarities(),
+    animations: anims.published(),
     config: { fx: settings().fx, maintenance: settings().maintenance, rules: settings().rules, cpu: { minLevel: settings().cpu.minLevel, maxLevel: settings().cpu.maxLevel, personalities: settings().cpu.personalities } },
   }));
 
@@ -254,7 +257,7 @@ export function createCore(opts: CoreOptions) {
   });
 
   // ---- 管理（権限はサーバーで毎回検証。admin.ts） ----
-  registerAdmin(route, db, mm, errors, startedAt, content);
+  registerAdmin(route, db, mm, errors, startedAt, content, anims);
   route('GET', '/api/health', false, async () => ({ ok: true, activeMatches: mm.activeMatchCount() }));
 
   const ipLimiter = new RateLimiter(240, 4);
@@ -267,6 +270,7 @@ export function createCore(opts: CoreOptions) {
       if (!ipLimiter.take(ip)) throw err(429, 'rate', MSG.rate);
       await ensureLoaded(db);
       await content.ensure();
+      await anims.ensure();
       const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
       if (!r) throw err(404, 'not_found', MSG.notFound);
       const params = url.pathname.match(r.re)!.slice(1).map(decodeURIComponent);

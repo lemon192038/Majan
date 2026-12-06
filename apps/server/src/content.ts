@@ -144,6 +144,8 @@ export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
     return r ? JSON.parse(r.value) as T : null;
   }
   const rarityOf = (id: string) => state.rarities.find((r) => r.id === id);
+  /** 他モジュール（アニメーション等）の素材使用箇所 */
+  const usageHooks: ((assetId: string) => { type: string; id: string; name: string }[])[] = [];
 
   /** 公開・非公開のキャラをカタログへ合流（下書き・削除済みは含めない） */
   function applyCatalog() {
@@ -232,6 +234,7 @@ export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
     for (const r of state.rarities) if (r.icon === id) out.push({ type: 'rarity', id: r.id, name: r.label });
     const cfg = await db.prepare('SELECT key FROM game_config WHERE value LIKE ?').all(`%${id}%`) as { key: string }[];
     for (const k of cfg) if (k.key !== 'rarities') out.push({ type: 'config', id: k.key, name: k.key });
+    for (const f of usageHooks) out.push(...f(id));
     return out;
   }
   async function deleteAsset(id: string) {
@@ -345,7 +348,7 @@ export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
   }
 
   return {
-    ensure, blobs,
+    ensure, blobs, usageHooks,
     rarities: () => state.rarities, chars: () => state.chars, ownedCount,
     upload, listAssets, getAsset, updateAsset, deleteAsset, usage, serve,
     createChar, updateChar, duplicateChar, setStatus, deleteChar, charOf,

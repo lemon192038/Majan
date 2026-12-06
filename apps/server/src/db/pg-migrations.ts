@@ -337,4 +337,22 @@ CREATE TABLE IF NOT EXISTS admin_characters (
 );
 `,
   },
+  {
+    id: 8,
+    name: 'animations',
+    sql: `
+-- アニメーション制作（D-061）。レイヤー×時間範囲を JSON で保存
+CREATE TABLE IF NOT EXISTS admin_animations (
+  id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  version INT NOT NULL DEFAULT 1,
+  created_by BIGINT,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  updated_by BIGINT,
+  deleted_at BIGINT
+);
+`,
+  },
 ];
