@@ -171,16 +171,23 @@ describe('アクション演出（D-054）', () => {
   it('カタログ: 7カテゴリ（リーチ・供託棒含む）×20種・標準7種・確率合計100%', async () => {
     const cat = await api('/api/catalog');
     const items = cat.data.actionFx.items as { id: string; category: string; rarity: string; acquisition: string; recipe: { dur: number; parts: unknown[] } }[];
-    expect(items.filter((x) => x.acquisition === 'gacha')).toHaveLength(210);
+    expect(items.filter((x) => x.acquisition === 'gacha')).toHaveLength(310);
     for (const c of ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick']) {
-      expect(items.filter((x) => x.category === c && x.acquisition === 'gacha' && !(x as any).pool)).toHaveLength(20);
+      expect(items.filter((x) => x.category === c && x.acquisition === 'gacha' && !(x as any).pool)).toHaveLength(c === 'stick' ? 0 : 20);
       expect(items.filter((x) => x.category === c && (x as any).pool === 'shingeki')).toHaveLength(10);
       expect(items.find((x) => x.id === `fx_${c}_std`)?.acquisition).toBe('default');
     }
     const b = cat.data.banners.find((x: { id: string }) => x.id === 'actionfx');
     const sum = b.items.reduce((a: number, x: { rate: number }) => a + x.rate, 0);
     expect(sum).toBeCloseTo(100, 6);
-    expect(b.items).toHaveLength(140);
+    expect(b.items).toHaveLength(120);
+    expect(b.items.some((x: { itemId: string }) => x.itemId.startsWith('fx_stick_'))).toBe(false);
+    // 常設「供託棒ガチャ」: 進撃以外の供託棒 120種（既存20＋追加100）のみ排出
+    const sb = cat.data.banners.find((x: { id: string }) => x.id === 'stick');
+    expect(sb.name).toBe('供託棒ガチャ'); expect(sb.endAt).toBeNull();
+    expect(sb.items).toHaveLength(120);
+    expect(sb.items.every((x: { itemId: string }) => x.itemId.startsWith('fx_stick_') && !x.itemId.includes('_sg_'))).toBe(true);
+    expect(sb.items.reduce((a: number, x: { rate: number }) => a + x.rate, 0)).toBeCloseTo(100, 6);
     // 期間限定「進撃ガチャ（演出）」: 限定プールのみ・LRなし・確率合計100%・2027-01-01（日本時間）まで
     const sg = cat.data.banners.find((x: { id: string }) => x.id === 'shingeki');
     expect(sg.name).toBe('進撃ガチャ（演出）');

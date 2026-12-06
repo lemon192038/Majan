@@ -41,7 +41,7 @@ export function ActionFxScreen() {
   const poolOf = (f: FxDef) => f.pool ?? 'actionfx';
   const bannerItems = gachaTotal.filter((f) => poolOf(f) === banner.pool);
   const bannerOwned = bannerItems.filter((f) => owned.has(f.id)).length;
-  const perCat = Math.round(bannerItems.length / FX_CATEGORIES.length);
+  const perCat = Math.round(bannerItems.length / Math.max(1, new Set(bannerItems.map((f) => f.category)).size));
   const pity = st.pools?.[banner.pool] ?? { sinceLr: 0, sinceUr: 0 };
   const limited = banner.pool !== 'actionfx';
   /** 交換所: 期間限定の演出はそのガチャの開催中のみ */
@@ -95,7 +95,7 @@ export function ActionFxScreen() {
         <div class={`panel afx-banner ${limited ? 'afx-limited' : ''}`} data-banner={banner.id}>
           <div class="row"><h2 style={{ margin: 0 }}>{banner.name}</h2><span class="spacer" /><button class="btn small" onClick={() => setRates(true)}>提供割合</button></div>
           {banner.endAt && <p class="afx-period">開催期間: 〜 {banner.endAt.replace(/-/g, '/')} 23:59（日本時間）。期間終了後は募集・交換できません（入手済みの演出は引き続き使えます）。</p>}
-          <p class="muted">全{bannerItems.length}種（各カテゴリ{perCat}種）／ 所持 {bannerOwned}/{bannerItems.length} ／ 10回募集の最後の1枠はSR以上確定</p>
+          <p class="muted">全{bannerItems.length}種（{new Set(bannerItems.map((f) => f.category)).size === 1 ? fxKindLabel(bannerItems[0]?.category ?? 'stick') : `各カテゴリ${perCat}種`}）／ 所持 {bannerOwned}/{bannerItems.length} ／ 10回募集の最後の1枠はSR以上確定</p>
           <p class="muted">天井: UR以上 {banner.pity.ur}回（あと{banner.pity.ur - pity.sinceUr}回）{banner.pity.lr ? <>／ LR {banner.pity.lr}回（あと{banner.pity.lr - pity.sinceLr}回）</> : null}。重複した演出は演出P（N{cat.actionFx.dupPoints.N} / R{cat.actionFx.dupPoints.R} / SR{cat.actionFx.dupPoints.SR} / SSR{cat.actionFx.dupPoints.SSR} / UR{cat.actionFx.dupPoints.UR} / LR{cat.actionFx.dupPoints.LR}）に変換されます。</p>
           <div class="afx-showcase">{RAR.map((r) => { const f = bannerItems.find((x) => x.rarity === r); return f ? <button class="afx-mini" onClick={() => setPreview(f)}><FxIcon fx={f} size={44} /><span class={`rar ${r}`}>{r}</span></button> : null; })}</div>
           <div class="row">

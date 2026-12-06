@@ -5,7 +5,7 @@
  */
 import type { DB } from '../db/index.js';
 import { BANNERS, Banner, CHARACTERS, COSTUMES, RARITIES, Rarity } from './catalog.js';
-import { ACTION_FX, ActionFx, FX_CATEGORIES, FxCategory, STICK_ANIMS, STICK_PATTERNS, fxPool, fxSignature } from './actionfx.js';
+import { ACTION_FX, ActionFx, FX_CATEGORIES, FxCategory, STICK_ANIMS, STICK_DECOS, STICK_PATTERNS, fxPool, fxSignature } from './actionfx.js';
 import { GAME_COMPLETE_REWARD, GAME_REWARD_DAILY_CAP, INITIAL_CC, LOGIN_DAILY, RANK_BASE } from './progression.js';
 import { MAX_LEVEL, PERSONALITIES } from '@mc/ai';
 
@@ -121,7 +121,7 @@ export function validateFx(list: RuntimeFx[]) {
     for (const p of r.parts) if (!PARTS.has(p.p) || typeof p.c !== 'string') fail(`${f.id}: 部品 ${p.p} が不正です`);
     if (f.category === 'stick') {
       const k = f.stick;
-      if (!k || !STICK_PATTERNS.includes(k.pat) || !STICK_ANIMS.includes(k.anim) || !Array.isArray(k.body) || k.body.length !== 2 || !k.body.every((c) => HEX.test(c)) || !HEX.test(k.mark) || (k.glow !== undefined && !HEX.test(k.glow)) || (k.g !== undefined && (typeof k.g !== 'string' || k.g.length > 4))) fail(`${f.id}: 供託棒スキンのデータが不正です`);
+      if (!k || !STICK_PATTERNS.includes(k.pat) || !STICK_ANIMS.includes(k.anim) || !Array.isArray(k.body) || k.body.length !== 2 || !k.body.every((c) => HEX.test(c)) || !HEX.test(k.mark) || (k.glow !== undefined && !HEX.test(k.glow)) || (k.g !== undefined && (typeof k.g !== 'string' || k.g.length > 4)) || (k.deco !== undefined && !STICK_DECOS.includes(k.deco))) fail(`${f.id}: 供託棒スキンのデータが不正です`);
     } else if (f.stick) fail(`${f.id}: 供託棒以外にスキンデータは指定できません`);
     if (r.voice !== undefined && (typeof r.voice !== 'string' || r.voice.length > 60)) fail(`${f.id}: ボイスが不正です`);
   }
@@ -175,6 +175,8 @@ async function readKey<T>(db: DB, key: string): Promise<T | null> {
 export function withNewCategories(saved: RuntimeFx[]): RuntimeFx[] {
   const key = (f: { category: string; pool?: string }) => `${f.category}|${fxPool(f)}`;
   const have = new Set(saved.map(key));
+  // 保存時にプール未指定だった演出は、カタログ側のプール移動（例: 供託棒→供託棒ガチャ）に追従する
+  saved = saved.map((f) => { const c = f.pool === undefined ? ACTION_FX.find((x) => x.id === f.id) : undefined; return c?.pool ? { ...f, pool: c.pool } : f; });
   const ids = new Set(saved.map((f) => f.id));
   return [...saved, ...ACTION_FX.filter((f) => !have.has(key(f)) && !ids.has(f.id)).map((f) => ({ ...f, published: true }))];
 }

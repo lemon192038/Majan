@@ -26,6 +26,9 @@ export function stickBg(k: StickSkin): string {
   }
 }
 
+/** 漢字1文字の記号（中・發・東など）は牌風の札で描く */
+const KANJI = /^[\u4e00-\u9fff]$/;
+
 export function StickView(p: { skin?: StickSkin | null; class?: string; label?: string }) {
   const k = p.skin && p.skin.body ? p.skin : STD_STICK;
   const anim = fxLight() ? 'none' : k.anim;
@@ -33,7 +36,8 @@ export function StickView(p: { skin?: StickSkin | null; class?: string; label?: 
     <span class={`stick-skin pat-${k.pat} an-${anim} ${k.g ? 'has-g' : ''} ${p.class ?? ''}`} aria-label={p.label ?? 'リーチ棒'} role="img"
       style={{ background: stickBg(k), '--mk': k.mark, '--glow': k.glow ?? 'transparent' } as any}>
       {anim !== 'none' && <span class="sk-clip"><i class="sk-fx" /></span>}
-      <i class="sk-mark">{k.g ? <b>{k.g}</b> : null}</i>
+      {k.deco && <i class={`sk-deco d-${k.deco}`} aria-hidden="true"><b>🪽</b><b>🪽</b></i>}
+      <i class={`sk-mark ${k.g && KANJI.test(k.g) ? 'kanji' : ''}`}>{k.g ? <b>{k.g}</b> : null}</i>
     </span>
   );
 }

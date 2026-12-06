@@ -829,3 +829,10 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .afx-smoke i { position: absolute; bottom: -10%; left: calc(var(--i) / var(--n) * 100% - 8%); width: 34%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--pc) 70%, transparent) 0, color-mix(in srgb, var(--pc2) 30%, transparent) 45%, transparent 70%); filter: blur(6px); animation: afx-smoke var(--d) ease-out calc(var(--at) + var(--i) * 40ms) both; }
 @keyframes afx-smoke { 0% { transform: translateY(30%) scale(.5); opacity: 0; } 30% { opacity: .9; } 100% { transform: translateY(-70%) scale(1.6); opacity: 0; } }
 .afx.light .afx-smoke i:nth-child(n+4) { display: none; }
+/* 供託棒スキン: 翼の飾り・漢字札（常設 供託棒ガチャ） */
+.stick-skin .sk-deco { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; gap: 1.1em; pointer-events: none; font-style: normal; }
+.stick-skin .sk-deco b { font-weight: 400; font-size: 1.25em; line-height: 1; filter: drop-shadow(0 0 2px var(--glow)); }
+.stick-skin .sk-deco b:first-child { transform: scaleX(-1); }
+.stick-skin .sk-deco.d-bat b { filter: brightness(.35) sepia(1) hue-rotate(-40deg) saturate(4) drop-shadow(0 0 2px #ff2040); }
+.stick-skin .sk-mark.kanji { background: none; }
+.stick-skin .sk-mark.kanji b { background: linear-gradient(#fffdf6, #e8e0cc); color: var(--mk); border-radius: 3px; padding: .08em .14em; font-weight: 800; font-family: serif; box-shadow: 0 1px 0 #b8a888, 0 0 0 1px #0002; filter: none; }

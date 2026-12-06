@@ -14,7 +14,10 @@ export type StickPattern = 'plain' | 'stripes' | 'dots' | 'wood' | 'check' | 'ma
 export const STICK_PATTERNS: StickPattern[] = ['plain', 'stripes', 'dots', 'wood', 'check', 'marble', 'wave', 'circuit', 'gold', 'crystal', 'flame', 'galaxy', 'scale', 'rainbow', 'brick', 'bone'];
 export type StickAnim = 'none' | 'shine' | 'pulse' | 'flow' | 'sparkle' | 'flicker';
 export const STICK_ANIMS: StickAnim[] = ['none', 'shine', 'pulse', 'flow', 'sparkle', 'flicker'];
-export interface StickSkin { pat: StickPattern; body: [string, string]; mark: string; g?: string; glow?: string; anim: StickAnim }
+export type StickDeco = 'wings' | 'bat';
+export const STICK_DECOS: StickDeco[] = ['wings', 'bat'];
+/** deco: 中央の記号の両脇に付ける飾り（翼） */
+export interface StickSkin { pat: StickPattern; body: [string, string]; mark: string; g?: string; glow?: string; anim: StickAnim; deco?: StickDeco }
 
 /** 再利用可能なアニメーション部品 */
 export type PartKind = 'rings' | 'rays' | 'glyph' | 'slash' | 'pillar' | 'crack' | 'portal' | 'orb' | 'grid' | 'waves' | 'shards' | 'circle'
@@ -62,7 +65,7 @@ const w = (f: W['f'], fill: string, stroke: string, glow: string, m: W['m']): W 
 /** 標準演出（初期装備・フォールバック） */
 /** 演出の重複判定に使う構成シグネチャ（色以外の要素） */
 export const fxSignature = (f: { category: string; recipe: FxRecipe; stick?: StickSkin }) => f.category === 'stick'
-  ? JSON.stringify(['stick', f.stick?.pat, f.stick?.g ?? '', f.stick?.anim])
+  ? JSON.stringify(['stick', f.stick?.pat, f.stick?.g ?? '', f.stick?.anim, ...(f.stick?.deco ? [f.stick.deco] : [])])
   : JSON.stringify([f.recipe.parts.map((p) => [p.p, p.g ?? '', p.m ?? '']), f.recipe.pt?.k ?? '', f.recipe.word.m, f.recipe.word.f, f.recipe.bg.k]);
 
 /** 供託棒スキン（置いたときの効果音のみの短いレシピを持つ） */
@@ -323,7 +326,108 @@ export const ACTION_FX: ActionFx[] = [
     S('sg_crown', '城塞王の紋', 'UR', '👑', '#ffd040', { pat: 'brick', body: ['#ffe8a0', '#b8860b'], mark: '#8a1a1a', g: '👑', glow: '#ffd040', anim: 'sparkle' }),
   ].map((f): ActionFx => ({ ...f, pool: 'shingeki' })),
 
-];
+  // ===================== 供託棒ガチャ（常設）追加スキン 100種 D-059 =====================
+    S('crown_ruby', '紅玉の王冠', 'SR', '👑', '#c81a2a', { pat: 'gold', body: ['#b8860b', '#fff3b0'], mark: '#c81a2a', g: '👑', anim: 'shine' }),
+    S('crown_sapphire', '蒼玉の王冠', 'SR', '👑', '#1a4ab8', { pat: 'plain', body: ['#e8f0ff', '#b8c8e8'], mark: '#1a4ab8', g: '👑', anim: 'shine' }),
+    S('crown_onyx', '黒曜の王冠', 'SR', '👑', '#1a1a1a', { pat: 'galaxy', body: ['#0a0a14', '#3a3a4a'], mark: '#1a1a1a', g: '👑', anim: 'sparkle' }),
+    S('crown_amethyst', '紫晶の王冠', 'SR', '👑', '#6a2ab8', { pat: 'marble', body: ['#f4eefc', '#b8a0d8'], mark: '#6a2ab8', g: '👑', anim: 'pulse' }),
+    S('crown_garnet', '柘榴石の王冠', 'SR', '👑', '#ffe8c0', { pat: 'flame', body: ['#ffd08a', '#a01020'], mark: '#ffe8c0', g: '👑', glow: '#ff6a4a', anim: 'flicker' }),
+    S('crown_cobalt', '群青の王冠', 'SSR', '👑', '#0a2a8a', { pat: 'crystal', body: ['#e0ecff', '#3a6ad8'], mark: '#0a2a8a', g: '👑', glow: '#8ab0ff', anim: 'shine' }),
+    S('crown_violetwing', '紫翼の王冠', 'SSR', '👑', '#7a3ad8', { pat: 'gold', body: ['#5a2a9a', '#e8d8ff'], mark: '#7a3ad8', g: '👑', glow: '#c0a0ff', deco: 'wings', anim: 'sparkle' }),
+    S('crown_pearlwing', '白翼の王冠', 'SSR', '👑', '#e0c080', { pat: 'plain', body: ['#ffffff', '#e8e4dc'], mark: '#e0c080', g: '👑', glow: '#ffffff', deco: 'wings', anim: 'pulse' }),
+    S('crown_crimsonbat', '紅黒の王冠', 'UR', '👑', '#1a1a1a', { pat: 'galaxy', body: ['#1a0006', '#6a0a1a'], mark: '#1a1a1a', g: '👑', glow: '#ff2040', deco: 'bat', anim: 'flicker' }),
+    S('crown_skywing', '天空の王冠', 'LR', '👑', '#3aa0ff', { pat: 'crystal', body: ['#f0fbff', '#7ac8ff'], mark: '#3aa0ff', g: '👑', glow: '#bfe8ff', deco: 'wings', anim: 'sparkle' }),
+    S('sakura', '桜', 'SR', '🌸', '#ff7aa8', { pat: 'dots', body: ['#fff4f8', '#ffc0d8'], mark: '#ff7aa8', g: '🌸', anim: 'shine' }),
+    S('kikyo', '青花', 'R', '🌼', '#3a5ad8', { pat: 'dots', body: ['#e8f0ff', '#6a8ae8'], mark: '#3a5ad8', g: '🌼', anim: 'none' }),
+    S('kaede', '楓', 'R', '🍁', '#c8301a', { pat: 'wood', body: ['#ffe0c0', '#d85a2a'], mark: '#c8301a', g: '🍁', anim: 'none' }),
+    S('icho', '銀杏', 'R', '🍂', '#c89a10', { pat: 'stripes', body: ['#fff6c8', '#e8c040'], mark: '#c89a10', g: '🍂', anim: 'none' }),
+    S('fuji', '藤', 'SR', '🪻', '#7a4ac8', { pat: 'check', body: ['#f0e8ff', '#b090e0'], mark: '#7a4ac8', g: '🪻', glow: '#d0b8ff', anim: 'sparkle' }),
+    S('take', '竹', 'R', '🎋', '#3a8a2a', { pat: 'stripes', body: ['#e8f8d8', '#7ac050'], mark: '#3a8a2a', g: '🎋', anim: 'flow' }),
+    S('tsuki', '三日月', 'SR', '🌙', '#ffe680', { pat: 'galaxy', body: ['#0a1440', '#2a3a8a'], mark: '#ffe680', g: '🌙', anim: 'shine' }),
+    S('taiyo', '太陽', 'SR', '🌞', '#ff9a2a', { pat: 'gold', body: ['#ff9a2a', '#fff0a0'], mark: '#ffffff', g: '🌞', glow: '#ffd040', anim: 'pulse' }),
+    S('yukihana', '雪華', 'SR', '❄', '#4a9ae8', { pat: 'crystal', body: ['#f4fbff', '#a8dcff'], mark: '#4a9ae8', g: '❄', glow: '#d8f0ff', anim: 'sparkle' }),
+    S('bara', '薔薇', 'SR', '🌹', '#b8102a', { pat: 'marble', body: ['#fff0f0', '#e8a0a8'], mark: '#b8102a', g: '🌹', glow: '#ff6a8a', anim: 'pulse' }),
+    S('nikukyu', '肉球', 'N', '🐾', '#5a4a4a', { pat: 'plain', body: ['#ffffff', '#e8e8f0'], mark: '#5a4a4a', g: '🐾', anim: 'none' }),
+    S('neko', 'ねこ', 'N', '🐱', '#f0a050', { pat: 'stripes', body: ['#fffaf0', '#e8e0d0'], mark: '#f0a050', g: '🐱', anim: 'none' }),
+    S('inu', 'いぬ', 'N', '🐶', '#a06a30', { pat: 'dots', body: ['#fff4e0', '#e0b880'], mark: '#a06a30', g: '🐶', anim: 'none' }),
+    S('kitsune', '狐面', 'R', '🦊', '#e05a1a', { pat: 'plain', body: ['#fff8e8', '#ffb050'], mark: '#e05a1a', g: '🦊', anim: 'shine' }),
+    S('kitsune_aka', '紅狐面', 'R', '🦊', '#c81a1a', { pat: 'check', body: ['#ffffff', '#e04040'], mark: '#c81a1a', g: '🦊', anim: 'none' }),
+    S('panda', 'パンダ', 'N', '🐼', '#1a1a1a', { pat: 'plain', body: ['#ffffff', '#d8d8d8'], mark: '#1a1a1a', g: '🐼', anim: 'none' }),
+    S('pengin', 'ペンギン', 'N', '🐧', '#1a2a4a', { pat: 'stripes', body: ['#e8f4ff', '#3a5a8a'], mark: '#1a2a4a', g: '🐧', anim: 'none' }),
+    S('kuma', 'くま', 'N', '🐻', '#6a4020', { pat: 'wood', body: ['#e8c8a0', '#a07040'], mark: '#6a4020', g: '🐻', anim: 'none' }),
+    S('usagi', 'うさぎ', 'N', '🐰', '#ff8ab0', { pat: 'dots', body: ['#ffffff', '#ffd0e0'], mark: '#ff8ab0', g: '🐰', anim: 'none' }),
+    S('hiyoko', 'ひよこ', 'N', '🐥', '#ffb020', { pat: 'plain', body: ['#fffbe0', '#ffe060'], mark: '#ffb020', g: '🐥', anim: 'none' }),
+    S('kaeru', 'かえる', 'N', '🐸', '#3a9a2a', { pat: 'dots', body: ['#e8ffe0', '#7ad050'], mark: '#3a9a2a', g: '🐸', anim: 'none' }),
+    S('shizuku', 'しずく', 'N', '💧', '#2a7ad8', { pat: 'wave', body: ['#e8f6ff', '#6ab8ff'], mark: '#2a7ad8', g: '💧', anim: 'none' }),
+    S('buta', 'ぶた', 'N', '🐷', '#ff8aa8', { pat: 'plain', body: ['#fff0f4', '#ffc0d0'], mark: '#ff8aa8', g: '🐷', anim: 'pulse' }),
+    S('ushi', 'うし', 'N', '🐮', '#ff8aa8', { pat: 'check', body: ['#ffffff', '#2a2a2a'], mark: '#ff8aa8', g: '🐮', anim: 'none' }),
+    S('hitsuji', 'ひつじ', 'N', '🐑', '#a09080', { pat: 'marble', body: ['#fffdf6', '#e8e0d0'], mark: '#a09080', g: '🐑', anim: 'none' }),
+    S('ookami', 'おおかみ', 'R', '🐺', '#2a3040', { pat: 'stripes', body: ['#c0c8d8', '#5a6478'], mark: '#2a3040', g: '🐺', anim: 'shine' }),
+    S('tora', 'とら', 'R', '🐯', '#ff8a20', { pat: 'stripes', body: ['#ffc040', '#2a1a0a'], mark: '#ff8a20', g: '🐯', anim: 'none' }),
+    S('raion', 'らいおん', 'R', '🦁', '#a0601a', { pat: 'gold', body: ['#c88a2a', '#ffe0a0'], mark: '#a0601a', g: '🦁', anim: 'none' }),
+    S('zou', 'ぞう', 'N', '🐘', '#6a7a8a', { pat: 'plain', body: ['#e0e8f0', '#a8b8c8'], mark: '#6a7a8a', g: '🐘', anim: 'none' }),
+    S('kirin', 'きりん', 'N', '🦒', '#a06a1a', { pat: 'dots', body: ['#fff0c0', '#d8a040'], mark: '#a06a1a', g: '🦒', anim: 'none' }),
+    S('kinryu', '黄金竜', 'LR', '🐉', '#e0182b', { pat: 'gold', body: ['#b8860b', '#fff3b0'], mark: '#e0182b', g: '🐉', glow: '#ffd040', anim: 'sparkle' }),
+    S('soryu', '蒼竜', 'SSR', '🐲', '#bfe8ff', { pat: 'wave', body: ['#0a2a6a', '#4a9aff'], mark: '#bfe8ff', g: '🐲', glow: '#4a9aff', anim: 'flow' }),
+    S('sekiryu', '赤竜', 'SSR', '🐉', '#ffe0a0', { pat: 'flame', body: ['#ffb04a', '#a0101a'], mark: '#ffe0a0', g: '🐉', glow: '#ff4a2a', anim: 'flicker' }),
+    S('hakuryu', '白竜', 'SSR', '🐲', '#7aa8d8', { pat: 'crystal', body: ['#ffffff', '#c8e0f0'], mark: '#7aa8d8', g: '🐲', glow: '#e0f4ff', anim: 'shine' }),
+    S('kokuryu', '黒竜', 'UR', '🐉', '#a040ff', { pat: 'galaxy', body: ['#05050a', '#2a1a3a'], mark: '#a040ff', g: '🐉', glow: '#8a3aff', anim: 'pulse' }),
+    S('hoou', '鳳凰', 'UR', '🦅', '#fff0c0', { pat: 'flame', body: ['#ffe08a', '#d82a1a'], mark: '#fff0c0', g: '🦅', glow: '#ff8a3a', deco: 'wings', anim: 'sparkle' }),
+    S('aotori', '青い鳥', 'SSR', '🐦', '#1a5ad8', { pat: 'wave', body: ['#e8f6ff', '#4aa0ff'], mark: '#1a5ad8', g: '🐦', glow: '#8ac8ff', deco: 'wings', anim: 'shine' }),
+    S('tenshi', '天使の翼', 'UR', '😇', '#ffcc33', { pat: 'gold', body: ['#fffbe8', '#ffe8a0'], mark: '#ffcc33', g: '😇', glow: '#ffffff', deco: 'wings', anim: 'sparkle' }),
+    S('kurotsubasa', '黒翼', 'SSR', '🖤', '#2a2a2a', { pat: 'galaxy', body: ['#0a0a10', '#3a3a4a'], mark: '#2a2a2a', g: '🖤', glow: '#8a8aa0', deco: 'wings', anim: 'shine' }),
+    S('maou', '魔王の翼', 'UR', '😈', '#ff2a4a', { pat: 'flame', body: ['#3a0010', '#8a0a2a'], mark: '#ff2a4a', g: '😈', glow: '#ff2040', deco: 'bat', anim: 'flicker' }),
+    S('ken', '聖剣', 'SR', '⚔', '#3a6ad8', { pat: 'gold', body: ['#a8b8c8', '#ffffff'], mark: '#3a6ad8', g: '⚔', anim: 'shine' }),
+    S('tate', '騎士の盾', 'R', '🛡', '#2a4a8a', { pat: 'plain', body: ['#e0e8f8', '#8aa0c8'], mark: '#2a4a8a', g: '🛡', anim: 'shine' }),
+    S('kunai', '苦無', 'SR', '🗡', '#1a2030', { pat: 'crystal', body: ['#c8d0e0', '#4a5468'], mark: '#1a2030', g: '🗡', anim: 'pulse' }),
+    S('kanmuri', '冠', 'SR', '👑', '#a06a00', { pat: 'check', body: ['#fff3b0', '#d8a020'], mark: '#a06a00', g: '👑', anim: 'none' }),
+    S('juji', '十字', 'R', '✝', '#2a3a8a', { pat: 'plain', body: ['#f0f4ff', '#c0c8e0'], mark: '#2a3a8a', g: '✝', anim: 'shine' }),
+    S('hoshigata', '導きの星', 'R', '✴', '#c89a10', { pat: 'stripes', body: ['#fffbe8', '#e8d080'], mark: '#c89a10', g: '✴', anim: 'shine' }),
+    S('mahoujin', '魔法陣', 'UR', '🔯', '#e0c0ff', { pat: 'galaxy', body: ['#1a0a3a', '#6a3ad8'], mark: '#e0c0ff', g: '🔯', glow: '#b080ff', anim: 'sparkle' }),
+    S('inyo', '陰陽', 'SSR', '☯', '#1a1a1a', { pat: 'plain', body: ['#ffffff', '#1a1a1a'], mark: '#1a1a1a', g: '☯', anim: 'pulse' }),
+    S('tomoe', '巴', 'SR', '🌀', '#1a2a8a', { pat: 'wave', body: ['#e8f0ff', '#3a5ad8'], mark: '#1a2a8a', g: '🌀', anim: 'flow' }),
+    S('sunadokei', '砂時計', 'SSR', '⏳', '#ffd060', { pat: 'gold', body: ['#5a3a8a', '#e8d0ff'], mark: '#ffd060', g: '⏳', anim: 'shine' }),
+    S('spade', 'スペード', 'N', '♠', '#1a1a1a', { pat: 'plain', body: ['#ffffff', '#e0e0e0'], mark: '#1a1a1a', g: '♠', anim: 'shine' }),
+    S('heart', 'ハート', 'N', '♥', '#e0182b', { pat: 'plain', body: ['#fff0f2', '#ffc0c8'], mark: '#e0182b', g: '♥', anim: 'pulse' }),
+    S('diamond', 'ダイヤ', 'N', '♦', '#e0182b', { pat: 'check', body: ['#fff0f2', '#ffd0d8'], mark: '#e0182b', g: '♦', anim: 'none' }),
+    S('club', 'クラブ', 'N', '♣', '#1a1a1a', { pat: 'dots', body: ['#ffffff', '#d8d8d8'], mark: '#1a1a1a', g: '♣', anim: 'none' }),
+    S('dice', 'サイコロ', 'N', '🎲', '#e0182b', { pat: 'plain', body: ['#ffffff', '#e8e8e8'], mark: '#e0182b', g: '🎲', anim: 'none' }),
+    S('chun', '中', 'R', '中', '#d0182b', { pat: 'plain', body: ['#fffdf6', '#e8e0cc'], mark: '#d0182b', g: '中', anim: 'shine' }),
+    S('hatsu', '發', 'R', '發', '#1a8a3a', { pat: 'stripes', body: ['#f0fff4', '#c0e8c8'], mark: '#1a8a3a', g: '發', anim: 'none' }),
+    S('ton', '東', 'R', '東', '#1a3a9a', { pat: 'wave', body: ['#eef4ff', '#b8c8f0'], mark: '#1a3a9a', g: '東', anim: 'none' }),
+    S('nan', '南', 'R', '南', '#1a3a9a', { pat: 'dots', body: ['#eef4ff', '#b8c8f0'], mark: '#1a3a9a', g: '南', anim: 'none' }),
+    S('sha', '西', 'R', '西', '#1a3a9a', { pat: 'check', body: ['#eef4ff', '#b8c8f0'], mark: '#1a3a9a', g: '西', anim: 'none' }),
+    S('onpu', '音符', 'N', '🎵', '#3a2a00', { pat: 'gold', body: ['#e8d080', '#fff8d0'], mark: '#3a2a00', g: '🎵', anim: 'none' }),
+    S('kigou', 'ト音記号', 'N', '🎼', '#ffe680', { pat: 'galaxy', body: ['#0a1430', '#2a3a6a'], mark: '#ffe680', g: '🎼', anim: 'none' }),
+    S('kenban', '鍵盤', 'R', '🎹', '#3a3a3a', { pat: 'check', body: ['#ffffff', '#1a1a1a'], mark: '#3a3a3a', g: '🎹', anim: 'none' }),
+    S('guitar', 'ギター', 'R', '🎸', '#5a2a10', { pat: 'wood', body: ['#ffd8a0', '#a05a2a'], mark: '#5a2a10', g: '🎸', anim: 'shine' }),
+    S('violin', 'バイオリン', 'R', '🎻', '#3a1a08', { pat: 'wood', body: ['#e0a060', '#6a3010'], mark: '#3a1a08', g: '🎻', anim: 'pulse' }),
+    S('trumpet', 'トランペット', 'R', '🎺', '#8a5a00', { pat: 'gold', body: ['#c89a2a', '#fff0b0'], mark: '#8a5a00', g: '🎺', anim: 'pulse' }),
+    S('taiko', '太鼓', 'N', '🥁', '#8a1a0a', { pat: 'stripes', body: ['#fff0e0', '#d83a2a'], mark: '#8a1a0a', g: '🥁', anim: 'none' }),
+    S('mic', 'マイク', 'N', '🎤', '#3a4458', { pat: 'plain', body: ['#e8ecf4', '#9aa4b8'], mark: '#3a4458', g: '🎤', anim: 'pulse' }),
+    S('headphone', 'ヘッドホン', 'N', '🎧', '#e0f0ff', { pat: 'circuit', body: ['#0a1a30', '#4a8aff'], mark: '#e0f0ff', g: '🎧', anim: 'none' }),
+    S('onpa', '音の波', 'R', '🔊', '#ffe0ff', { pat: 'circuit', body: ['#1a0a30', '#c04aff'], mark: '#ffe0ff', g: '🔊', glow: '#c04aff', anim: 'flow' }),
+    S('kinkai', '金塊', 'N', '🪙', '#fff6c0', { pat: 'gold', body: ['#a87a0a', '#ffe680'], mark: '#fff6c0', g: '🪙', anim: 'none' }),
+    S('kongou', '金剛石', 'SR', '💎', '#e8f8ff', { pat: 'crystal', body: ['#e8f8ff', '#5ab8ff'], mark: '#ffffff', g: '💎', glow: '#bfe8ff', anim: 'sparkle' }),
+    S('suisho', '蒼水晶', 'SR', '🔷', '#0a2a8a', { pat: 'crystal', body: ['#e0f0ff', '#2a6ad8'], mark: '#0a2a8a', g: '🔷', glow: '#6ab0ff', anim: 'flow' }),
+    S('takarabako', '宝箱', 'R', '🧰', '#ffd040', { pat: 'wood', body: ['#c88a4a', '#6a3a1a'], mark: '#ffd040', g: '🧰', anim: 'shine' }),
+    S('zaiho', '財宝', 'SR', '💰', '#c81a2a', { pat: 'gold', body: ['#8a6a0a', '#ffe680'], mark: '#c81a2a', g: '💰', anim: 'sparkle' }),
+    S('hiyaku', '秘薬', 'R', '🧪', '#6a2ab8', { pat: 'marble', body: ['#f4eaff', '#a070e0'], mark: '#6a2ab8', g: '🧪', anim: 'pulse' }),
+    S('reiyaku', '霊薬', 'R', '⚗', '#2a0a0a', { pat: 'flame', body: ['#ffe0d0', '#e04a3a'], mark: '#2a0a0a', g: '⚗', anim: 'pulse' }),
+    S('tokinotsubasa', '時の翼', 'SSR', '⌛', '#ffd060', { pat: 'gold', body: ['#3a2a6a', '#fff0c0'], mark: '#ffd060', g: '⌛', glow: '#fff0c0', deco: 'wings', anim: 'pulse' }),
+    S('madousho', '魔導書', 'SR', '📖', '#ffd060', { pat: 'galaxy', body: ['#1a0a3a', '#5a2a8a'], mark: '#ffd060', g: '📖', anim: 'shine' }),
+    S('makimono', '巻物', 'R', '📜', '#8a5a20', { pat: 'wood', body: ['#fff4d8', '#d8b880'], mark: '#8a5a20', g: '📜', anim: 'none' }),
+    S('rocket', 'ロケット', 'R', '🚀', '#2a3a8a', { pat: 'stripes', body: ['#ffffff', '#e04a6a'], mark: '#2a3a8a', g: '🚀', anim: 'flow' }),
+    S('hikouki', '飛行機', 'R', '✈', '#2a6ad8', { pat: 'wave', body: ['#f0f8ff', '#8ac8ff'], mark: '#2a6ad8', g: '✈', anim: 'shine' }),
+    S('checker', 'チェッカー', 'N', '🏁', '#e0182b', { pat: 'check', body: ['#ffffff', '#1a1a1a'], mark: '#e0182b', g: '🏁', anim: 'none' }),
+    S('ikari', '錨', 'N', '⚓', '#0a1a3a', { pat: 'wave', body: ['#e8f0ff', '#2a4a8a'], mark: '#0a1a3a', g: '⚓', anim: 'shine' }),
+    S('kaji', '舵輪', 'R', '☸', '#ffd060', { pat: 'wood', body: ['#3a2a1a', '#c8a060'], mark: '#ffd060', g: '☸', anim: 'none' }),
+    S('rashinban', '羅針盤', 'R', '🧭', '#8a5a20', { pat: 'marble', body: ['#fff8e8', '#c8b890'], mark: '#8a5a20', g: '🧭', anim: 'shine' }),
+    S('chikyu', '地球', 'SSR', '🌍', '#e0f4ff', { pat: 'wave', body: ['#0a3a8a', '#3ab86a'], mark: '#e0f4ff', g: '🌍', glow: '#6ac8ff', anim: 'flow' }),
+    S('wakusei', '惑星', 'SSR', '🪐', '#ffd080', { pat: 'galaxy', body: ['#0a0630', '#3a2a8a'], mark: '#ffd080', g: '🪐', anim: 'flow' }),
+    S('jinkoueisei', '人工衛星', 'SR', '🛰', '#0a1430', { pat: 'circuit', body: ['#0a1430', '#6ab0ff'], mark: '#ffffff', g: '🛰', anim: 'sparkle' }),
+    S('hoshi', '一番星', 'N', '⭐', '#d8a020', { pat: 'gold', body: ['#d8a020', '#fff4b0'], mark: '#ffffff', g: '⭐', anim: 'sparkle' }),
+].map((f): ActionFx => (f.category === 'stick' && f.acquisition === 'gacha' && !f.pool ? { ...f, pool: 'stick' } : f)); // 進撃以外の供託棒は「供託棒ガチャ」で排出
 
 /** 重複時の演出ポイント（FP）と交換所の必要FP */
 export const FX_DUP_POINTS: Record<Rarity, number> = { N: 5, R: 10, SR: 30, SSR: 80, UR: 200, LR: 500 };
@@ -331,7 +435,12 @@ export const FX_EXCHANGE_COST: Record<Rarity, number> = { N: 20, R: 50, SR: 150,
 /** 演出のガチャプール（恒常 'actionfx' / 期間限定） */
 export const fxPool = (f: { pool?: string }) => f.pool ?? 'actionfx';
 /** プールごと・カテゴリごとの演出数 */
-export const FX_POOL_SIZE: Record<string, number> = { actionfx: 20, shingeki: 10 };
+const each = (n: number, cats: FxCategory[]) => Object.fromEntries(cats.map((c) => [c, n])) as Partial<Record<FxCategory, number>>;
+export const FX_POOL_SIZE: Record<string, Partial<Record<FxCategory, number>>> = {
+  actionfx: each(20, ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi']),
+  shingeki: each(10, FX_CATEGORIES),
+  stick: { stick: 120 },
+};
 export const fxById = (id: string) => ACTION_FX.find((x) => x.id === id);
 export const defaultFx = (c: FxCategory) => `fx_${c}_std`;
 
@@ -342,10 +451,11 @@ export function validateActionFx() {
     ids.add(f.id);
     if (!FX_CATEGORIES.includes(f.category)) throw new Error(`bad fx category ${f.id}`);
     if ((f.category === 'stick') !== !!f.stick) throw new Error(`stick skin mismatch ${f.id}`);
-    if (f.stick && (!STICK_PATTERNS.includes(f.stick.pat) || !STICK_ANIMS.includes(f.stick.anim))) throw new Error(`bad stick skin ${f.id}`);
+    if (f.stick && (!STICK_PATTERNS.includes(f.stick.pat) || !STICK_ANIMS.includes(f.stick.anim) || (f.stick.deco && !STICK_DECOS.includes(f.stick.deco)))) throw new Error(`bad stick skin ${f.id}`);
   }
   for (const c of FX_CATEGORIES) {
-    for (const [pool, want] of Object.entries(FX_POOL_SIZE)) {
+    for (const [pool, size] of Object.entries(FX_POOL_SIZE)) {
+      const want = size[c] ?? 0;
       const n = ACTION_FX.filter((f) => f.category === c && f.acquisition === 'gacha' && fxPool(f) === pool).length;
       if (n !== want) throw new Error(`category ${c} must have ${want} gacha fx in pool ${pool} (has ${n})`);
     }

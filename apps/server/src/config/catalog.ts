@@ -179,6 +179,13 @@ export const BANNERS: Banner[] = [
     guaranteedRates: { UR: 10.0, SSR: 30.0, SR: 60.0 },
     pity: { ur: 100 }, costSingle: 150, costTen: 1500, freeDaily: false,
   },
+  {
+    // 供託棒スキン専用の常設ガチャ（進撃以外の供託棒はすべてここで排出）。D-059
+    id: 'stick', name: '供託棒ガチャ', kind: 'actionfx', pool: 'stick', status: 'open', startAt: '2026-12-06', endAt: null,
+    rates: { LR: 0.5, UR: 2.0, SSR: 7.5, SR: 20.0, R: 40.0, N: 30.0 },
+    guaranteedRates: { LR: 2.0, UR: 8.0, SSR: 30.0, SR: 60.0 },
+    pity: { lr: 200, ur: 100 }, costSingle: 150, costTen: 1500, freeDaily: true,
+  },
 ];
 
 export function validateCatalog() {

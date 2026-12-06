@@ -78,7 +78,7 @@ describe('管理API', () => {
     const d = await api('/api/admin/dashboard', { token: sup.token });
     expect(d.status).toBe(200);
     expect(d.data.users).toBeGreaterThanOrEqual(2);
-    expect(d.data.actionFx.total).toBe(217);
+    expect(d.data.actionFx.total).toBe(317);
     const s = await api('/api/admin/players?q=player_a', { token: sup.token });
     expect(s.data.rows[0].public_id).toBe(u.account.public_id);
     const det = await api(`/api/admin/players/${u.account.public_id}`, { token: sup.token });
@@ -168,7 +168,7 @@ describe('管理API', () => {
   it('リーチ演出・供託棒スキン: 検証（スキン不正・色違い拒否）と旧保存データへの新カテゴリ補完', async () => {
     const items = (await api('/api/admin/actionfx', { token: sup.token })).data.items as any[];
     expect(items.filter((f) => f.category === 'riichi')).toHaveLength(31);
-    expect(items.filter((f) => f.category === 'stick')).toHaveLength(31);
+    expect(items.filter((f) => f.category === 'stick')).toHaveLength(131);
     const gold = items.find((f) => f.id === 'fx_stick_gold');
     const bad = { ...gold, id: 'fx_stick_bad', stick: { ...gold.stick, pat: 'unknown' } };
     let r = await api('/api/admin/actionfx', { method: 'PUT', token: sup.token, body: { items: [...items, bad], reason: 'x' } });
@@ -182,10 +182,13 @@ describe('管理API', () => {
     const { withNewCategories, validateFx } = await import('../src/config/runtime.js');
     const old = items.filter((f) => f.category !== 'riichi' && f.category !== 'stick');
     const merged = withNewCategories(old);
-    expect(merged.filter((f) => f.category === 'stick')).toHaveLength(31);
+    expect(merged.filter((f) => f.category === 'stick')).toHaveLength(131);
     expect(() => validateFx(merged)).not.toThrow();
     // 期間限定プールが無い旧保存データにも、限定演出が補われる（恒常分は重複追加しない）
-    const noLimited = items.filter((f) => !f.pool);
+    // 旧データ（pool 未指定）の供託棒は「供託棒ガチャ」のプールへ移る
+    const legacy = items.map((f) => (f.category === 'stick' && f.pool === 'stick' && !f.id.includes('_sg_') ? (({ pool: _p, ...rest }) => rest)(f) : f));
+    expect(withNewCategories(legacy).find((f) => f.id === 'fx_stick_gold')?.pool).toBe('stick');
+    const noLimited = items.filter((f) => !f.pool || f.pool === 'stick');
     const m2 = withNewCategories(noLimited);
     expect(m2).toHaveLength(items.length);
     expect(m2.filter((f) => f.pool === 'shingeki')).toHaveLength(70);

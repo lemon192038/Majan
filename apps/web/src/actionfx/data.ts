@@ -10,7 +10,7 @@ export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron',
 export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン', riichi: 'リーチ', stick: '供託棒' };
 /** カテゴリの表示名（「〇〇演出」/「供託棒スキン」） */
 export const fxKindLabel = (c: FxCategory) => (c === 'stick' ? '供託棒スキン' : `${FX_WORD[c]}演出`);
-export interface StickSkin { pat: string; body: [string, string]; mark: string; g?: string; glow?: string; anim: string }
+export interface StickSkin { pat: string; body: [string, string]; mark: string; g?: string; glow?: string; anim: string; deco?: 'wings' | 'bat' }
 
 export interface FxPart { p: string; c: string; c2?: string; g?: string; n?: number; at?: number; m?: string }
 export interface FxRecipe {
