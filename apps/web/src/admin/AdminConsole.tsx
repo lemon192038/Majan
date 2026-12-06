@@ -6,6 +6,8 @@ import { ActionFxPlayer, FxIcon } from '../actionfx/ActionFxPlayer';
 import { StickView } from '../actionfx/StickView';
 import type { FxDef } from '../actionfx/data';
 import { AssetSlot, AssetsAdmin, CharactersAdmin } from './ContentStudio';
+import { GachaController } from '../gacha/GachaController';
+import { GachaAudioManager } from '../gacha/GachaAudioManager';
 import { AnimationsAdmin } from './AnimStudio';
 
 /**
@@ -301,6 +303,14 @@ function RateEditor(p: { label: string; rates: Record<string, number>; onChange:
   );
 }
 
+/** 公開状態（日本時間。サーバーの判定と同じ規則） */
+function bannerState(b: any): string {
+  if (b.visible === false) return '非公開';
+  const n = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 16), d = n.slice(0, 10);
+  if (b.startAt && b.startAt > (b.startAt.length > 10 ? n : d)) return '開催前';
+  if (b.endAt && !(b.endAt.length > 10 ? n < b.endAt : d <= b.endAt)) return '終了';
+  return '公開中';
+}
 /** 日付＋時刻（時刻が空なら日付のみ） */
 const joinDT = (d: string, t: string) => (t ? `${d}T${t.slice(0, 5)}` : d);
 
@@ -352,6 +362,46 @@ function GachaAnimEditor(p: { b: any; onChange: (a: any) => void }) {
   );
 }
 
+/** テスト抽選（D-067）: 編集中の設定で、本番と同じ抽選・演出を確認。CC・所持品・天井・履歴は変わらない */
+function GachaTest(p: { b: any }) {
+  const [run, setRun] = useState<{ count: 1 | 10; key: string } | null>(null);
+  const [sims, setSims] = useState(10000);
+  const [count, setCount] = useState<1 | 10>(1);
+  const [stats, setStats] = useState<any | null>(null);
+  const [busy, setBusy] = useState(false);
+  const cat = catalog.value;
+  const name = (id: string) => cat.characters.find((c: any) => c.id === id)?.name ?? cat.costumes.find((c: any) => c.id === id)?.name ?? cat.actionFx?.items?.find((f: any) => f.id === id)?.name ?? id;
+  const simulate = async () => { setBusy(true); const r = await A('/api/admin/gacha/test', { banner: p.b, count, sims }); setBusy(false); if (r) setStats(r.stats); };
+  const pct = (n: number) => ((n / stats.pulls) * 100).toFixed(3);
+  const expR = (r: string) => (count === 10 ? ((p.b.rates[r] ?? 0) * 9 + (p.b.guaranteedRates[r] ?? 0)) / 10 : p.b.rates[r] ?? 0);
+  return (
+    <>
+      <h3>テスト抽選 <small class="adm-muted">編集中（保存前・非公開でも可）の設定で、本番と同じ抽選処理を実行します。CC・所持品・天井・履歴は変わりません。</small></h3>
+      <div class="adm-row">
+        <button class="adm-btn" onClick={() => { GachaAudioManager.unlock(); setRun({ count: 1, key: `test-${Date.now()}` }); }}>▶ 1回（演出つき）</button>
+        <button class="adm-btn" onClick={() => { GachaAudioManager.unlock(); setRun({ count: 10, key: `test-${Date.now()}` }); }}>▶ 10回（演出つき）</button>
+        <span class="adm-sp" />
+        <label>集計<select value={count} onChange={(e) => setCount(Number((e.target as HTMLSelectElement).value) as 1 | 10)}><option value={1}>単発</option><option value={10}>10連</option></select></label>
+        <label>回数<select value={sims} onChange={(e) => setSims(Number((e.target as HTMLSelectElement).value))}>{[1000, 10000, 100000].map((n) => <option value={n}>{n.toLocaleString()}</option>)}</select></label>
+        <button class="adm-btn primary" disabled={busy} onClick={() => void simulate()}>{busy ? '集計中…' : '確率を検証'}</button>
+      </div>
+      {stats && (
+        <div class="adm-gstats">
+          <p class="adm-muted">{count === 10 ? `10連×${(stats.pulls / 10).toLocaleString()}回` : `単発×${stats.pulls.toLocaleString()}回`}（天井込み。天井到達 {stats.slots.pity ?? 0}回）</p>
+          <table class="adm-table"><tr><th>レアリティ</th><th>設定</th><th>結果</th></tr>
+            {['LR', 'UR', 'SSR', 'SR', 'R', 'N'].filter((r) => expR(r) > 0 || stats.rarity[r]).map((r) => <tr><td><span class={`rar ${r}`}>{r}</span></td><td>{expR(r).toFixed(3)}%</td><td>{pct(stats.rarity[r] ?? 0)}%（{(stats.rarity[r] ?? 0).toLocaleString()}）</td></tr>)}
+          </table>
+          <details><summary>アイテム別（多い順）</summary>
+            <table class="adm-table"><tr><th>アイテム</th><th>設定（通常枠）</th><th>結果</th></tr>
+              {Object.entries(stats.items as Record<string, number>).sort((a, b) => b[1] - a[1]).map(([id, n]) => <tr><td>{name(id)}</td><td>{(stats.expected.find((e: any) => e.itemId === id)?.rate ?? 0).toFixed(3)}%</td><td>{pct(n)}%</td></tr>)}
+            </table>
+          </details>
+        </div>)}
+      {run && <GachaController req={{ bannerId: p.b.id, count: run.count, free: false, key: run.key, test: p.b }} cat={cat} onClose={() => setRun(null)} />}
+    </>
+  );
+}
+
 function Gacha() {
   const [list, setList] = useState<any[] | null>(null);
   const [sel, setSel] = useState(0);
@@ -371,10 +421,11 @@ function Gacha() {
   const save = () => confirmOp({ title: 'ガチャ設定を保存', needReason: true, lines: <p>保存すると即時に全プレイヤーへ反映されます（変更前の設定はバックアップに自動保存）。</p>, run: async (x) => { const r = await A('/api/admin/banners', { banners: list, reason: x.reason }, 'PUT'); if (r) { setList(r.banners); setAutoPools(r.autoPools ?? {}); setDirty(false); showToast('保存しました'); } return !!r; } });
   return (
     <Panel title="ガチャ管理" right={<><button class="adm-btn sm" disabled={!dirty} onClick={load}>変更を破棄</button><button class="adm-btn primary" disabled={!dirty} onClick={save}>保存…</button></>}>
-      <div class="adm-tabs">{list.map((x, i) => <button class={i === sel ? 'on' : ''} onClick={() => setSel(i)}>{x.visible === false ? '🔒 ' : ''}{x.name}</button>)}
+      <div class="adm-tabs">{list.map((x, i) => <button class={i === sel ? 'on' : ''} onClick={() => setSel(i)} title={bannerState(x)}>{({ 非公開: '🔒 ', 開催前: '⏳ ', 終了: '⌛ ' } as Record<string, string>)[bannerState(x)] ?? ''}{x.name}</button>)}
         <button onClick={() => { const base = list[sel] ?? list[0]; const id = `gacha_${Date.now().toString(36)}`; setList([...list, { ...structuredClone(base), id, pool: id, name: '新しいガチャ', visible: false }]); setSel(list.length); setDirty(true); }}>＋ 追加</button></div>
       {b && <div class="adm-form">
         <label>ID<input value={b.id} disabled /></label>
+        <label>現在の状態<input value={`${bannerState(b)}${dirty ? '（未保存の変更あり）' : ''}`} disabled /></label>
         <label>名前<input value={b.name} onInput={(e) => upd({ name: (e.target as HTMLInputElement).value })} /></label>
         <label>種類<select value={b.kind} onChange={(e) => upd({ kind: (e.target as HTMLSelectElement).value, items: undefined })}><option value="character">キャラクター</option><option value="costume">衣装</option><option value="actionfx">演出</option></select></label>
         <label>天井プール<input value={b.pool} onInput={(e) => upd({ pool: (e.target as HTMLInputElement).value })} /></label>
@@ -402,6 +453,7 @@ function Gacha() {
         <label class="chk"><input type="checkbox" checked={!b.items} onChange={(e) => upd({ items: (e.target as HTMLInputElement).checked ? undefined : candidates.map((c) => c[0]) })} />自動（ガチャ入手の公開アイテムすべて）</label>
         {b.items && <div class="adm-pool">{candidates.map(([id, r, l]) => <label><input type="checkbox" checked={b.items.includes(id)} onChange={(e) => upd({ items: (e.target as HTMLInputElement).checked ? [...b.items, id] : b.items.filter((x: string) => x !== id) })} /><span class={`rar ${r}`}>{r}</span>{l}</label>)}</div>}
         <GachaAnimEditor b={b} onChange={(a) => upd({ anims: a })} />
+        <GachaTest b={b} />
         <WeightEditor b={b} candidates={candidates} auto={autoIds} onChange={(w) => upd({ weights: w })} />
         <div class="adm-row"><button class="adm-btn red sm" onClick={() => confirmOp({ title: `「${b.name}」を削除`, danger: true, lines: <p>保存するまで反映されません。抽選履歴は残ります。</p>, run: async () => { setList(list.filter((_, i) => i !== sel)); setSel(0); setDirty(true); } })}>このガチャを削除</button></div>
       </>}

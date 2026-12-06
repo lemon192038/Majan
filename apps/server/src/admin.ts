@@ -304,6 +304,18 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
   /** 「自動」設定時の排出対象（個別比率の編集画面用） */
   const autoPools = () => Object.fromEntries(banners().map((b) => [b.id, RARITIES.flatMap((r) => poolOf({ ...b, items: undefined, weights: undefined }, r))]));
   route('GET', '/api/admin/banners', true, async (c) => { await staff(c, 'gacha'); return { banners: banners(), autoPools: autoPools() }; });
+  // テスト抽選（D-067）: 保存前の設定でも本番と同じ抽選関数で試せる。CC・所持品・天井・履歴は変更しない
+  route('POST', '/api/admin/gacha/test', true, async (c) => {
+    const s = await staff(c, 'gacha');
+    const b = (c.body.banner ?? banners().find((x) => x.id === c.body.bannerId)) as RuntimeBanner | undefined;
+    if (!b || typeof b !== 'object') throw err(404, 'not_found', 'ガチャが見つかりません。');
+    try { validateBanners([b]); } catch (e) { throw configError(e); }
+    const count = c.body.count === 10 ? 10 : 1;
+    const sims = Math.max(0, Math.min(Math.floor(Number(c.body.sims) || 0), count === 10 ? 10000 : 100000));
+    const r = eco.testDraw(b, count, sims);
+    await audit(s.id, 'gacha_test', null, { banner: b.id, count, sims }, null, null, null);
+    return { ...r, bannerId: b.id };
+  });
   route('PUT', '/api/admin/banners', true, async (c) => {
     const s = await staff(c, 'gacha');
     const reason = reasonOf(c);

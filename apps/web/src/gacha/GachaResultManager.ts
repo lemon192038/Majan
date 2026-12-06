@@ -25,6 +25,7 @@ export const GachaResultManager = {
 
   /** 募集の実行。通信エラーは同じキーで自動再試行し、それでも失敗したら NetworkLost */
   async execute(req: PullRequest, retries = 3): Promise<PullResponse> {
+    if (req.test) return api<PullResponse>('/api/admin/gacha/test', { banner: req.test, count: req.count });
     this.save(req);
     let lastErr: unknown = null;
     for (let i = 0; i <= retries; i++) {

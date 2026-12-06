@@ -116,7 +116,9 @@ function Movie(p: { it: RevealItem; art: boolean; cat: any }) {
   );
 }
 
-export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r: PullResponse) => void; onClose: () => void }) {
+export function GachaController(props: { req: PullRequest; cat: any; onSettled?: (r: PullResponse) => void; onClose: () => void }) {
+  // テスト抽選では保存前の設定（演出指定など）を優先して使う
+  const p = useMemo(() => (props.req.test ? { ...props, cat: { ...props.cat, banners: [props.req.test, ...(props.cat?.banners ?? [])] } } : props), []);
   const quality = useMemo(resolveQuality, []);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [items, setItems] = useState<RevealItem[]>([]);
@@ -312,7 +314,7 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
       {!plan && step.k === 'circle' && <div class="g-wait soft">召喚中…</div>}
       {step.k === 'result' && plan && (
         <div class="g-result" onClick={(e) => e.stopPropagation()}>
-          <h2>募集結果{recovered ? '（前回の結果を復元）' : ''}</h2>
+          <h2>{p.req.test ? '【テスト抽選】' : ''}募集結果{recovered ? '（前回の結果を復元）' : ''}</h2>
           <div class={`g-rlist n${items.length}`}>{items.map((it, i) => (
             <div class={`g-ritem r-${it.rarity}`} style={{ ...rarityVars(it.rarity), '--d': i } as any}>
               <div class="pic">{it.kind === 'actionfx' ? <div class="fb fxi">{it.attribute}</div> : art.get(it.charId) ? <img src={GachaAssetManager.url(it.charId)} alt="" draggable={false} /> : <div class="fb">{it.attribute}</div>}</div>
@@ -336,6 +338,7 @@ export function GachaController(p: { req: PullRequest; cat: any; onSettled?: (r:
           </>}
         </div>
       </div>}
+      {p.req.test && <div class="g-testmark">テスト抽選（CC・所持品は変わりません）</div>}
       {step.k !== 'result' && !error && <button class="g-skip" onClick={(e) => { e.stopPropagation(); skipCtl.skipAll(); }}>スキップ ≫</button>}
     </div>
   );

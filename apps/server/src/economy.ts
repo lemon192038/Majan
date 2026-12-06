@@ -120,23 +120,7 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
     const st = (await db.prepare('SELECT * FROM gacha_state WHERE account_id = ? AND pool = ?').get(accountId, b.pool) as { since_lr: number; since_ur: number; total: number } | undefined) ?? { since_lr: 0, since_ur: 0, total: 0 };
     const results: PullResult[] = [];
     for (let i = 0; i < count; i++) {
-      let slot: PullResult['slot'] = 'normal';
-      let rarity: Rarity;
-      if (b.pity.lr && st.since_lr + 1 >= b.pity.lr) { rarity = 'LR'; slot = 'pity'; }
-      else if (b.pity.ur && st.since_ur + 1 >= b.pity.ur) {
-        const urRates: Partial<Record<Rarity, number>> = {};
-        const sum = (b.rates.UR ?? 0) + (b.rates.LR ?? 0);
-        if (b.rates.LR) urRates.LR = (b.rates.LR / sum) * 100;
-        urRates.UR = 100 - (urRates.LR ?? 0);
-        rarity = rollRarity(urRates, rand); slot = 'pity';
-      } else if (count === 10 && i === 9) { rarity = rollRarity(b.guaranteedRates, rand); slot = 'guaranteed'; }
-      else rarity = rollRarity(b.rates, rand);
-      st.total++;
-      st.since_lr = rarity === 'LR' ? 0 : st.since_lr + 1;
-      st.since_ur = atLeastUR(rarity) ? 0 : st.since_ur + 1;
-      const pool = poolOf(b, rarity);
-      if (!pool.length) throw err(500, 'config', 'ガチャ設定に排出対象がありません。管理者にお問い合わせください。');
-      const itemId = pickWeighted(b, pool, rand);
+      const { rarity, slot, itemId } = drawOne(b, count, i, st, rand);
       const type = b.kind === 'character' ? 'character' : b.kind === 'actionfx' ? 'actionfx' : 'costume';
       const isNew = await grantItem(db, accountId, type, itemId, `gacha:${b.id}`);
       let points = 0;
@@ -152,6 +136,44 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
     await db.prepare('INSERT INTO gacha_history (account_id, banner_id, result_items, pull_count, created_at, idem_key, cost) VALUES (?,?,?,?,?,?,?)').run(accountId, b.id, JSON.stringify(results), count, Date.now(), opts.key ?? null, cost);
     return { results, cost, bannerId: b.id };
   });
+}
+
+/** 1枠の抽選（レアリティ→同レアリティ内を重み付き）。天井カウンター st を更新する。DB は触らない */
+export function drawOne(b: RuntimeBanner, count: number, i: number, st: { since_lr: number; since_ur: number; total: number }, rand: (n: number) => number): { rarity: Rarity; slot: PullResult['slot']; itemId: string } {
+  let slot: PullResult['slot'] = 'normal';
+  let rarity: Rarity;
+  if (b.pity.lr && st.since_lr + 1 >= b.pity.lr) { rarity = 'LR'; slot = 'pity'; }
+  else if (b.pity.ur && st.since_ur + 1 >= b.pity.ur) {
+    const urRates: Partial<Record<Rarity, number>> = {};
+    const sum = (b.rates.UR ?? 0) + (b.rates.LR ?? 0);
+    if (b.rates.LR) urRates.LR = (b.rates.LR / sum) * 100;
+    urRates.UR = 100 - (urRates.LR ?? 0);
+    rarity = rollRarity(urRates, rand); slot = 'pity';
+  } else if (count === 10 && i === 9) { rarity = rollRarity(b.guaranteedRates, rand); slot = 'guaranteed'; }
+  else rarity = rollRarity(b.rates, rand);
+  st.total++;
+  st.since_lr = rarity === 'LR' ? 0 : st.since_lr + 1;
+  st.since_ur = atLeastUR(rarity) ? 0 : st.since_ur + 1;
+  const pool = poolOf(b, rarity);
+  if (!pool.length) throw err(500, 'config', 'ガチャ設定に排出対象がありません。管理者にお問い合わせください。');
+  return { rarity, slot, itemId: pickWeighted(b, pool, rand) };
+}
+
+/**
+ * 管理者用テスト抽選（D-067）。本番と同じ抽選関数を使うが、CC・所持品・天井・履歴は一切変更しない。
+ * sims>0 なら count 連を sims 回まわした集計（天井込み）も返す。
+ */
+export function testDraw(b: RuntimeBanner, count: 1 | 10, sims = 0, rand: (n: number) => number = randomInt) {
+  const st = { since_lr: 0, since_ur: 0, total: 0 };
+  const results = Array.from({ length: count }, (_, i) => ({ ...drawOne(b, count, i, st, rand), isNew: true, points: 0 }));
+  if (!sims) return { results };
+  const s2 = { since_lr: 0, since_ur: 0, total: 0 };
+  const rarity: Record<string, number> = {}, items: Record<string, number> = {}, slots: Record<string, number> = {};
+  for (let n = 0; n < sims; n++) for (let i = 0; i < count; i++) {
+    const d = drawOne(b, count, i, s2, rand);
+    rarity[d.rarity] = (rarity[d.rarity] ?? 0) + 1; items[d.itemId] = (items[d.itemId] ?? 0) + 1; slots[d.slot] = (slots[d.slot] ?? 0) + 1;
+  }
+  return { results, stats: { pulls: sims * count, rarity, items, slots, expected: bannerRates(b) } };
 }
 
 /** 同レアリティ内を重みで抽選（サーバー乱数） */

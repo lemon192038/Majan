@@ -255,3 +255,36 @@ describe('ガチャ演出の連動（D-066）', () => {
     expect((await api(`/api/admin/animations/${an}`, { token: sup.token, method: 'DELETE' })).status).toBe(200);
   });
 });
+
+describe('ガチャのテスト抽選（D-067）', () => {
+  it('管理者のみ。保存前の設定で抽選でき、CC・所持品・天井・履歴は変わらない。集計は設定確率に近い', async () => {
+    const sup = await user('gtest_boss');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(sup.account.id);
+    const u = await user('gtest_user');
+    expect((await api('/api/admin/gacha/test', { token: u.token, body: { bannerId: 'standard', count: 1 } })).status).toBe(403);
+    const snap = async () => JSON.stringify(await Promise.all([
+      app.db.prepare('SELECT COUNT(*) AS n FROM gacha_history WHERE account_id = ?').get(sup.account.id),
+      app.db.prepare('SELECT COUNT(*) AS n FROM inventory WHERE account_id = ?').get(sup.account.id),
+      app.db.prepare('SELECT COUNT(*) AS n FROM gacha_state WHERE account_id = ?').get(sup.account.id),
+      app.db.prepare('SELECT COUNT(*) AS n FROM currency_ledger WHERE account_id = ?').get(sup.account.id),
+    ]));
+    const before = await snap();
+    const ten = await api('/api/admin/gacha/test', { token: sup.token, body: { bannerId: 'standard', count: 10 } });
+    expect(ten.status).toBe(200);
+    expect(ten.data.results).toHaveLength(10);
+    expect(['SSR', 'UR', 'LR']).toContain(ten.data.results[9].rarity); // 確定枠
+    // 保存前の非公開ガチャ（N:R=50:50、個別比率つき）で10万回シミュレーション
+    const cat = (await api('/api/catalog')).data;
+    const std = (await api('/api/admin/banners', { token: sup.token })).data.banners.find((b: any) => b.id === 'standard');
+    const n1 = cat.characters.find((c: any) => c.rarity === 'N' && c.acquisition === 'gacha').id;
+    const draft = { ...std, id: 'draft_test', pool: 'draft_test', visible: false, rates: { N: 50, R: 50 }, guaranteedRates: { R: 100 }, pity: {}, weights: { [n1]: 0 } };
+    const sim = await api('/api/admin/gacha/test', { token: sup.token, body: { banner: draft, count: 1, sims: 100000 } });
+    expect(sim.status).toBe(200);
+    expect(sim.data.stats.pulls).toBe(100000);
+    expect(Math.abs(sim.data.stats.rarity.N / 1000 - 50)).toBeLessThan(1.5);
+    expect(sim.data.stats.items[n1]).toBeUndefined();
+    expect((await api('/api/admin/gacha/test', { token: sup.token, body: { banner: { ...draft, rates: { N: 60 } }, count: 1 } })).status).toBe(400);
+    expect(await snap()).toBe(before);
+    expect((await api('/api/catalog')).data.banners.some((b: any) => b.id === 'draft_test')).toBe(false);
+  });
+});

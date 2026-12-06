@@ -16,5 +16,6 @@ export interface RevealItem extends PullItem {
   world: string;
   attribute: string;
 }
-export interface PullRequest { bannerId: string; count: 1 | 10; free: boolean; key: string }
+/** test: 管理者テスト抽選（D-067）の対象設定。指定時は CC・所持品を変えない */
+export interface PullRequest { bannerId: string; count: 1 | 10; free: boolean; key: string; test?: any }
 export interface PullResponse { results: PullItem[]; bannerId: string; recovered?: boolean; cc?: number; ep?: number; fp?: number }
