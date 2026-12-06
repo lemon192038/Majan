@@ -36,25 +36,6 @@ describe('プレイヤーの見た目計算', () => {
   });
 });
 
-import { pickAuto, type AutoAnim } from '../src/anim/auto';
-const an = (id: string, auto: Partial<NonNullable<AutoAnim['auto']>>, status = 'published'): AutoAnim => ({ id, name: id, dur: 1000, bgColor: '#000', bg: null, bgm: null, bgmVolume: 1, shake: 0, layers: [], status,
-  auto: { on: true, actions: ['pon'], timing: 'start', priority: 0, random: true, gachas: [], chars: [], ...auto } });
-describe('自動挿入の選択', () => {
-  it('アクション・ON/OFF・公開・キャラ条件・優先順位・ランダム', () => {
-    const list = [an('a', {}), an('b', { priority: 5, random: false }), an('c', { priority: 5, random: false }), an('d', { on: false, priority: 9 }), an('e', { priority: 9 }, 'hidden'), an('f', { priority: 20, chars: ['rino'] })];
-    expect(pickAuto(list, 'chi', 'x')).toBeNull();
-    expect(pickAuto(list, 'pon', 'x')!.id).toBe('b');
-    expect(pickAuto(list, 'pon', 'rino')!.id).toBe('f');
-    expect(pickAuto(list, 'pon', null)!.id).toBe('b');
-    const r = [an('p', { priority: 1 }), an('q', { priority: 1 })];
-    expect(pickAuto(r, 'pon', 'x', () => 0.99)!.id).toBe('q');
-    expect(pickAuto(r, 'pon', 'x', () => 0)!.id).toBe('p');
-    expect(pickAuto(undefined, 'pon', 'x')).toBeNull();
-    // ガチャ演出は自動挿入の対象外（D-069）
-    expect(pickAuto([{ ...an('g', { priority: 99 }), kind: 'gacha' }, an('m', {})], 'pon', 'x')!.id).toBe('m');
-  });
-});
-
 import { buildPlan } from '../src/gacha/GachaSequence';
 import { gachaAnims } from '../src/gacha/customAnims';
 describe('ガチャ演出とアニメーションの連動（D-066）', () => {

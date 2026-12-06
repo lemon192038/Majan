@@ -134,7 +134,7 @@ describe('アニメーション制作（D-061）', () => {
       { type: 'image', asset: img, start: 100, end: 2000, fadeIn: 200, fadeOut: 300, x: 0, y: -20, w: 60, scaleFrom: 2, scaleTo: 1, move: 'up', ease: 'back', glow: '#ffcc00' },
       { type: 'text', text: '降臨', start: 500, end: 2500, w: 40, color: '#ff0000' },
       { type: 'effect', effect: 'rays', start: 0, end: 1200 },
-    ], auto: { on: true, actions: ['riichi', 'bogus'], priority: 5 } };
+    ], kind: 'mahjong', item: { category: 'riichi', rarity: 'SR' }, auto: { on: true, actions: ['riichi'] } };
     expect((await api('/api/admin/animations', { token: u.token, body })).status).toBe(403);
     expect((await api('/api/admin/animations', { token: u.token })).status).toBe(403);
     // 不正値
@@ -147,7 +147,12 @@ describe('アニメーション制作（D-061）', () => {
     expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'image', x: 500, asset: img }] } })).status).toBe(400);
     const c = await api('/api/admin/animations', { token: sup.token, body });
     expect(c.status).toBe(200);
-    expect(c.data).toMatchObject({ kind: 'mahjong', status: 'draft', version: 1, rarities: ['MR'], auto: { on: true, actions: ['riichi'], priority: 5 } });
+    // 自動挿入は廃止（D-070）: 常に OFF で保存
+    expect(c.data).toMatchObject({ kind: 'mahjong', item: { category: 'riichi', rarity: 'SR', pool: null, icon: '🎬' }, status: 'draft', version: 1, rarities: ['MR'], auto: { on: false } });
+    // 麻雀演出は所属・レアリティ必須
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, item: { rarity: 'SR' } } })).status).toBe(400);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, item: { category: 'stick', rarity: 'SR' } } })).status).toBe(400);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, item: { category: 'pon', rarity: 'XX' } } })).status).toBe(400);
     expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, kind: 'bogus' } })).status).toBe(400);
     expect(c.data.layers).toHaveLength(3);
     expect(c.data.layers[0]).toMatchObject({ scaleFrom: 2, move: 'up', ease: 'back', glow: '#ffcc00' });
@@ -172,7 +177,7 @@ describe('アニメーション制作（D-061）', () => {
     expect((await api('/api/admin/rarities', { token: sup.token, method: 'PUT', body: { items: [{ id: 'N', introAnim: id }] } })).status).toBe(400);
     // ガチャ演出に変更すると自動挿入は強制OFF
     const g = await api(`/api/admin/animations/${id}`, { token: sup.token, method: 'PUT', body: { ...body, name: '登場演出B', kind: 'gacha', version: 3 } });
-    expect(g.data).toMatchObject({ kind: 'gacha', version: 4, auto: { on: false } });
+    expect(g.data).toMatchObject({ kind: 'gacha', version: 4, item: null });
     // キャラの専用登場演出に使われていると削除不可
     const ch = await api('/api/admin/characters', { token: sup.token, body: { name: '演出テスト', rarity: 'N', fx: { introAnim: id } } });
     expect(ch.status).toBe(200);
@@ -295,5 +300,54 @@ describe('ガチャのテスト抽選（D-067）', () => {
     expect((await api('/api/admin/gacha/test', { token: sup.token, body: { banner: { ...draft, rates: { N: 60 } }, count: 1 } })).status).toBe(400);
     expect(await snap()).toBe(before);
     expect((await api('/api/catalog')).data.banners.some((b: any) => b.id === 'draft_test')).toBe(false);
+  });
+});
+
+describe('麻雀演出のアイテム化（D-070）', () => {
+  it('所属・レアリティ設定 → 公開で演出アイテム化 → ガチャに配置して排出 → 装備 → 所持者がいると変更・削除不可', async () => {
+    const sup = await user('animitem_boss');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(sup.account.id);
+    const original = (await api('/api/admin/banners', { token: sup.token })).data.banners;
+    const body = { name: 'ポン雷鳴', kind: 'mahjong', item: { category: 'pon', rarity: 'SSR', icon: '⚡', color: '#ffee00' }, dur: 1500, layers: [{ type: 'text', text: 'ポン', start: 0, end: 1500 }] };
+    const a = (await api('/api/admin/animations', { token: sup.token, body })).data;
+    const fxId = `fx_anim_${a.id.slice(3)}`;
+    // 下書きはアイテムにならない
+    expect((await api('/api/catalog')).data.actionFx.items.some((f: any) => f.id === fxId)).toBe(false);
+    await api(`/api/admin/animations/${a.id}/status`, { token: sup.token, body: { status: 'published' } });
+    let cat = (await api('/api/catalog')).data;
+    expect(cat.actionFx.items.find((f: any) => f.id === fxId)).toMatchObject({ name: 'ポン雷鳴', category: 'pon', rarity: 'SSR', icon: '⚡', anim: a.id, published: true });
+    expect(cat.animations.some((x: any) => x.id === a.id)).toBe(true);
+    // 恒常の演出ガチャには勝手に入らない（プール未指定）
+    expect(cat.banners.find((b: any) => b.id === 'actionfx').items.some((i: any) => i.itemId === fxId)).toBe(false);
+    // ガチャに配置（排出対象に指定）
+    const fxb = original.find((b: any) => b.id === 'actionfx');
+    const mine = { ...structuredClone(fxb), id: 'anim_fx_test', pool: 'anim_fx_test', name: '麻雀演出テストガチャ', visible: true, freeDaily: true, startAt: '2026-01-01', endAt: null,
+      items: [fxId], weights: undefined, rates: { SSR: 100 }, guaranteedRates: { SSR: 100 }, pity: {} };
+    expect((await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: [...original, mine], reason: 'テスト' } })).status).toBe(200);
+    // レシピ演出の保存には混ざらない
+    const fxList = (await api('/api/admin/actionfx', { token: sup.token })).data.items;
+    expect((await api('/api/admin/actionfx', { token: sup.token, method: 'PUT', body: { items: fxList, reason: 'テスト' } })).status).toBe(200);
+    expect((await api('/api/admin/actionfx', { token: sup.token })).data.items.filter((f: any) => f.id === fxId)).toHaveLength(1);
+    const u = await user('animitem_player');
+    const pull = await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'anim_fx_test', count: 1, free: true, idempotencyKey: 'ai-1' } });
+    expect(pull.status).toBe(200);
+    expect(pull.data.results[0]).toMatchObject({ itemId: fxId, rarity: 'SSR' });
+    // 所属カテゴリにのみ装備できる
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'chi', itemId: fxId } })).status).toBe(400);
+    expect((await api('/api/actionfx/equip', { token: u.token, body: { category: 'pon', itemId: fxId } })).data.loadout.pon).toBe(fxId);
+    // 所持者がいると所属・レアリティ・種類の変更、下書き化、削除は不可。名前など見た目の更新は可
+    const v = (await api('/api/admin/animations', { token: sup.token })).data.items.find((x: any) => x.id === a.id).version;
+    expect((await api(`/api/admin/animations/${a.id}`, { token: sup.token, method: 'PUT', body: { ...body, item: { ...body.item, category: 'chi' }, version: v } })).status).toBe(409);
+    expect((await api(`/api/admin/animations/${a.id}`, { token: sup.token, method: 'PUT', body: { ...body, item: { ...body.item, rarity: 'N' }, version: v } })).status).toBe(409);
+    expect((await api(`/api/admin/animations/${a.id}`, { token: sup.token, method: 'PUT', body: { ...body, name: 'ポン雷鳴改', version: v } })).status).toBe(200);
+    expect((await api(`/api/admin/animations/${a.id}/status`, { token: sup.token, body: { status: 'draft' } })).status).toBe(409);
+    // 非公開: 排出は止まるが、所持者は引き続き再生できる（カタログに残る）
+    expect((await api(`/api/admin/animations/${a.id}/status`, { token: sup.token, body: { status: 'hidden' } })).status).toBe(200);
+    cat = (await api('/api/catalog')).data;
+    expect(cat.actionFx.items.find((f: any) => f.id === fxId)).toMatchObject({ published: false, name: 'ポン雷鳴改' });
+    expect(cat.animations.some((x: any) => x.id === a.id)).toBe(true);
+    expect((await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'anim_fx_test', count: 1, idempotencyKey: 'ai-2' } })).status).not.toBe(200);
+    expect((await api(`/api/admin/animations/${a.id}`, { token: sup.token, method: 'DELETE' })).status).toBe(409);
+    await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: original, reason: 'テスト後の復元' } });
   });
 });

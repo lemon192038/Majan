@@ -86,7 +86,7 @@ export function ActionFxScreen() {
         <Seg value={tab} options={[['gacha', 'ガチャ'], ['book', '図鑑'], ['equip', '装備'], ['exchange', '交換所'], ['history', '履歴']]} onChange={setTab} />
         <span class="spacer" /><span class="cc">{(me.value?.cc ?? 0).toLocaleString()} CC</span><span class="cc">演出P {st.fp.toLocaleString()}</span>
       </div>
-      <p class="muted">ポン・チー・カン・ツモ・ロン・リーチの演出と、リーチ時の供託棒スキンを変更できます。演出は見た目だけで、対局の有利不利・牌・点数には一切影響しません。</p>
+      <p class="muted">ポン・チー・カン・ツモ・ロン・リーチ・その他（役満・数え役満の和了）の演出と、リーチ時の供託棒スキンを変更できます。演出は見た目だけで、対局の有利不利・牌・点数には一切影響しません。</p>
 
       {tab === 'gacha' && pending && !gacha && <div class="panel g-pending"><b>受け取っていない募集結果があります</b><p class="muted">結果はサーバーで保護されています。</p><button class="btn primary" onClick={() => { GachaAudioManager.unlock(); setBusy(true); setGacha({ bannerId: pending.bannerId, count: pending.count, free: pending.free, key: pending.key }); }}>結果を表示</button></div>}
       {tab === 'gacha' && (

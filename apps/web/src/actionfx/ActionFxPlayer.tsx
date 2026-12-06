@@ -1,6 +1,8 @@
 import { Component, ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
-import { settings } from '../api';
+import { catalog, settings } from '../api';
+import { AnimPlayer, type AnimDef } from '../anim/AnimPlayer';
+import { GameAnim } from '../anim/GameAnim';
 import { CharaArt } from '../components/ui';
 import { GachaAudioManager as audio } from '../gacha/GachaAudioManager';
 import { resolveQuality } from '../gacha/GachaController';
@@ -153,7 +155,16 @@ class Safe extends Component<{ onError: () => void; children: ComponentChildren 
 
 export function ActionFxPlayer(p: PlayerProps) {
   const key = useMemo(() => Math.random(), [p.fx.id]);
+  // 管理者作成の麻雀演出（D-070）: アニメーションを再生。未配信・軽量モードではレシピ（所属名の文字演出）で代替
+  const anim = p.fx.anim && !fxLight() ? (catalog.value?.animations as AnimDef[] | undefined)?.find((a) => a.id === p.fx.anim) : undefined;
+  if (anim) return <Safe onError={() => p.onDone?.()}><AnimFx key={key} {...p} anim={anim} /></Safe>;
   return <Safe onError={() => p.onDone?.()}><Inner key={key} {...p} /></Safe>;
+}
+
+function AnimFx(p: PlayerProps & { anim: AnimDef }) {
+  const vol = settings.value.volume;
+  if (p.mode === 'preview') return <div class="afx-anim"><AnimPlayer anim={p.anim} loop={p.loop} sound={p.sound !== false && vol > 0} volume={vol} onDone={p.onDone} /></div>;
+  return <GameAnim anim={p.anim} maxMs={p.maxMs ?? p.anim.dur} onDone={() => p.onDone?.()} />;
 }
 
 /** アイコン（図鑑・装備・ガチャ結果） */

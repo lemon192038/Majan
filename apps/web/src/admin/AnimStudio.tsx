@@ -14,7 +14,10 @@ const TYPE_JA: Record<string, string> = { image: '🖼 画像', text: '🔤 文�
 const EFFECT_JA: [string, string][] = [['flash', '閃光'], ['rays', '放射光'], ['rings', '波紋'], ['sparkle', 'きらめき'], ['darken', '暗転'], ['vignette', '周辺減光'], ['speedlines', '集中線']];
 const MOVE_JA: [string, string][] = [['none', 'なし'], ['left', '左から入る'], ['right', '右から入る'], ['up', '下から上へ'], ['down', '上から下へ'], ['zoomIn', 'ズームイン'], ['zoomOut', 'ズームアウト'], ['custom', '指定量だけ移動']];
 const EASE_JA: [string, string][] = [['easeOut', 'だんだん遅く'], ['easeIn', 'だんだん速く'], ['easeInOut', 'ゆっくり→速く→ゆっくり'], ['linear', '一定'], ['back', '少し行き過ぎて戻る'], ['bounce', '弾む']];
-const ACTION_JA: [string, string][] = [['pon', 'ポン'], ['chi', 'チー'], ['kan', 'カン'], ['riichi', 'リーチ'], ['tsumo', 'ツモ'], ['ron', 'ロン'], ['special', '特殊役']];
+/** 麻雀演出の所属（D-070）。その他＝役満・数え役満の和了時に再生 */
+export const ITEM_CAT_JA: [string, string][] = [['pon', 'ポン'], ['chi', 'チー'], ['kan', 'カン'], ['tsumo', 'ツモ'], ['ron', 'ロン'], ['riichi', 'リーチ'], ['other', 'その他（役満・数え役満の和了）']];
+const BASE_RARITIES = ['N', 'R', 'SR', 'SSR', 'UR', 'LR'];
+const ITEM0 = () => ({ category: '', rarity: '', pool: '', icon: '🎬', color: '#ffcc66' });
 
 let seq = 0;
 const lid = () => `l${Date.now().toString(36).slice(-5)}${(seq++).toString(36)}`;
@@ -23,7 +26,7 @@ export function newLayer(type: AnimLayer['type'], dur: number, over: Partial<Ani
     start: 0, end: dur, fadeIn: type === 'sound' ? 0 : 200, fadeOut: type === 'sound' ? 0 : 200, x: 0, y: 0, w: type === 'text' ? 40 : 50,
     scaleFrom: 1, scaleTo: 1, rotateFrom: 0, rotateTo: 0, opacity: 1, move: 'none', dx: 0, dy: 0, ease: 'easeOut', glow: null, glowSize: 16, shake: 0, volume: 1, hidden: false, ...over };
 }
-const EMPTY = (kind = 'gacha') => ({ kind, name: '', description: '', rarities: [] as string[], thumb: null, logo: null, main: null, bg: null, dur: 3000, bgColor: '#000000', bgm: null, bgmVolume: 0.6, shake: 0, layers: [] as AnimLayer[],
+const EMPTY = (kind = 'gacha') => ({ kind, item: kind === 'mahjong' ? ITEM0() : null, name: '', description: '', rarities: [] as string[], thumb: null, logo: null, main: null, bg: null, dur: 3000, bgColor: '#000000', bgm: null, bgmVolume: 0.6, shake: 0, layers: [] as AnimLayer[],
   auto: { on: false, actions: [] as string[], timing: 'start', priority: 0, random: true, gachas: [] as string[], chars: [] as string[] } });
 
 export function AnimationsAdmin() {
@@ -50,6 +53,7 @@ export function AnimationsAdmin() {
             <div class={`cs-char st-${a.status}`}>
               <div class="cs-char-img an-thumb" style={{ background: a.bgColor }}>{a.thumb || a.main || a.logo || a.bg ? <img src={assetUrl(a.thumb ?? a.main ?? a.logo ?? a.bg)} alt="" loading="lazy" /> : <span>🎬</span>}</div>
               <b><i class={`an-kind k-${a.kind}`}>{KIND_JA[a.kind]}</i> {a.name}</b>
+              {a.kind === 'mahjong' && a.item && <span class="an-item">{a.item.icon} 所属: {ITEM_CAT_JA.find(([k]) => k === a.item.category)?.[1].replace(/（.*/, '')} ／ <b class={`rar ${a.item.rarity}`}>{a.item.rarity}</b></span>}
               <span class="adm-muted">{(a.dur / 1000).toFixed(1)}秒・素材{a.layers.length}個 ／ v{a.version}</span>
               <span><i class={`cs-st ${a.status}`}>{STATUS_JA[a.status]}</i>{a.usedBy.length ? ` 使用中: ${a.usedBy.join('、')}` : ''}</span>
               <div class="cs-acts">
@@ -188,7 +192,7 @@ function Num(p: { label: string; v: number; min: number; max: number; step?: num
 }
 
 function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: () => void }) {
-  const [a, setA] = useState<any>({ ...EMPTY(), ...p.a, auto: { ...EMPTY().auto, ...p.a.auto } });
+  const [a, setA] = useState<any>({ ...EMPTY(), ...p.a, item: p.a.kind === 'mahjong' ? { ...ITEM0(), ...p.a.item, pool: p.a.item?.pool ?? '' } : null });
   const [sel, setSel] = useState<string | null>(a.layers[0]?.id ?? null);
   const [busy, setBusy] = useState(false);
   const pl = usePlayer();
@@ -202,7 +206,8 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
   const set = (k: string, v: unknown, force = false) => edit({ ...a, [k]: v }, force);
-  const auto = (k: string, v: unknown) => edit({ ...a, auto: { ...a.auto, [k]: v } });
+  const item = (k: string, v: unknown) => edit({ ...a, item: { ...a.item, [k]: v } });
+  const fxPools = [...new Set(((catalog.value?.banners ?? []) as any[]).filter((b) => b.kind === 'actionfx').map((b) => b.pool))].map((pool) => [pool, ((catalog.value?.banners ?? []) as any[]).filter((b) => b.kind === 'actionfx' && b.pool === pool).map((b) => b.name).join('・')]);
   const layer = a.layers.find((l: AnimLayer) => l.id === sel) as AnimLayer | undefined;
   const setL = (k: keyof AnimLayer, v: unknown) => edit({ ...a, layers: a.layers.map((l: AnimLayer) => (l.id === sel ? { ...l, [k]: v } : l)) });
   const add = (l: AnimLayer) => { edit({ ...a, layers: [...a.layers, l] }, true); setSel(l.id); };
@@ -227,8 +232,14 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
   return (
     <div class="adm-modal"><div class="adm-dialog cs-wide an-editor">
       <h3>{p.a.id ? `アニメーション編集（ID: ${p.a.id}）` : '新規アニメーション'}</h3>
-      <label class="an-kindsel">種類（用途）<select value={a.kind} onChange={(e) => edit({ ...a, kind: (e.target as HTMLSelectElement).value, auto: { ...a.auto, on: (e.target as HTMLSelectElement).value === 'mahjong' ? a.auto.on : false } })}>
-              <option value="gacha">{KIND_JA.gacha}（ガチャ開始・キャラ登場・結果前）</option><option value="mahjong">{KIND_JA.mahjong}（ポン・チー・カン・リーチ・和了などに自動挿入）</option></select></label>
+      <div class="an-kindsel">
+        <label>種類（用途）<select value={a.kind} onChange={(e) => { const k = (e.target as HTMLSelectElement).value; edit({ ...a, kind: k, item: k === 'mahjong' ? { ...ITEM0(), ...a.item } : null }); }}>
+          <option value="gacha">{KIND_JA.gacha}（ガチャ開始・キャラ登場・結果前）</option><option value="mahjong">{KIND_JA.mahjong}（演出アイテム：ガチャ等で入手し装備）</option></select></label>
+        {a.kind === 'mahjong' && <>
+          <label>所属<select value={a.item.category} onChange={(e) => item('category', (e.target as HTMLSelectElement).value)}><option value="">選択してください</option>{ITEM_CAT_JA.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
+          <label>レアリティ<select value={a.item.rarity} onChange={(e) => item('rarity', (e.target as HTMLSelectElement).value)}><option value="">選択</option>{BASE_RARITIES.map((r) => <option value={r}>{r}</option>)}</select></label>
+        </>}
+      </div>
       <div class="an-cols">
         <div class="an-left">
           <PreviewBox a={a} pl={pl} />
@@ -314,16 +325,13 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
             <AssetSlot label="BGM" kind="bgm" audio value={a.bgm} onChange={(v) => set('bgm', v)} />
           </div>
           {a.kind === 'mahjong' ? <>
-          <h4>麻雀アクションへの自動挿入 <small class="adm-muted">（公開中のものが対局で再生されます。特殊役＝役満・数え役満の和了）</small></h4>
+          <h4>演出アイテムの設定 <small class="adm-muted">（公開すると演出アイテムになり、ガチャ排出・配布・図鑑・装備の対象になります。自動では再生されません）</small></h4>
           <div class="adm-form">
-            <label class="adm-chk"><input type="checkbox" checked={a.auto.on} onChange={(e) => auto('on', (e.target as HTMLInputElement).checked)} />自動挿入を使う</label>
-            <div class="full an-chips">{ACTION_JA.map(([k, l]) => <label class="adm-chk"><input type="checkbox" checked={a.auto.actions.includes(k)} onChange={() => auto('actions', toggle(a.auto.actions, k))} />{l}</label>)}</div>
-            <label>タイミング<select value={a.auto.timing} onChange={(e) => auto('timing', (e.target as HTMLSelectElement).value)}><option value="start">アクション開始時に重ねる</option><option value="replace">標準演出と置き換える</option></select></label>
-            <Num label="優先順位" unit="大きいほど優先" v={a.auto.priority} min={-1000} max={1000} on={(n) => auto('priority', n)} />
-            <label class="adm-chk"><input type="checkbox" checked={a.auto.random} onChange={(e) => auto('random', (e.target as HTMLInputElement).checked)} />同順位はランダム</label>
-            <div class="full"><span>対象キャラクター（未選択＝全員。アクションしたプレイヤーの使用キャラで判定）</span>
-              <div class="an-chips an-charpick">{(catalog.value?.characters ?? []).map((c: any) => <label class="adm-chk"><input type="checkbox" checked={a.auto.chars.includes(c.id)} onChange={() => auto('chars', toggle(a.auto.chars, c.id))} />{c.name}</label>)}</div>
-            </div>
+            <label>アイコン（記号・絵文字）<input value={a.item.icon} maxLength={4} onInput={(e) => item('icon', (e.target as HTMLInputElement).value)} /></label>
+            <label>アイコン色<input type="color" value={a.item.color.slice(0, 7)} onInput={(e) => item('color', (e.target as HTMLInputElement).value)} /></label>
+            <label class="full">排出されるガチャ（プール）<select value={a.item.pool ?? ''} onChange={(e) => item('pool', (e.target as HTMLSelectElement).value)}>
+              <option value="">指定しない（ガチャ管理の「排出対象」で個別に配置）</option>{fxPools.map(([k, l]) => <option value={k}>{l}（{k}）</option>)}</select></label>
+            <p class="full adm-muted">プレイヤーは「演出」画面で所属の枠（{ITEM_CAT_JA.find(([k]) => k === a.item.category)?.[1] ?? '未選択'}）に装備すると、対局でその場面に再生されます。所持者がいる演出は、種類・所属・レアリティの変更と削除ができません。</p>
           </div>
           </> : <p class="adm-muted">ガチャ演出は「ガチャ管理」（開始・結果前・レアリティ別）、「レアリティ」「キャラクター」の登場アニメーションで選択できます。</p>}
         </div>

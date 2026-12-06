@@ -471,13 +471,13 @@ function FxAdmin(p: { can: (x: string) => boolean }) {
   const [jsonErr, setJsonErr] = useState('');
   const [prev, setPrev] = useState(0);
   const [give, setGive] = useState('');
-  const load = () => void A('/api/admin/actionfx').then((r) => { if (r) { setList(r.items); setDirty(false); } });
+  const load = () => void A('/api/admin/actionfx').then((r) => { if (r) { setList(r.items.filter((f: any) => !f.anim)); setDirty(false); } });
   useEffect(load, []);
   const f = list?.find((x) => x.id === sel);
   useEffect(() => { if (f) { setJson(JSON.stringify(f.category === 'stick' ? f.stick : f.recipe, null, 1)); setJsonErr(''); } }, [sel, list && !!f]);
   if (!list) return <p>読み込み中…</p>;
   const upd = (patch: any) => { setList(list.map((x) => (x.id === sel ? { ...x, ...patch } : x))); setDirty(true); };
-  const save = () => confirmOp({ title: '演出データを保存', needReason: true, lines: <p>即時に反映されます。標準演出は削除できません。部品構成が同じ「色違い」は保存できません。</p>, run: async (x) => { const r = await A('/api/admin/actionfx', { items: list, reason: x.reason }, 'PUT'); if (r) { setList(r.items); setDirty(false); showToast('保存しました（カタログ再読込で全画面に反映）'); } return !!r; } });
+  const save = () => confirmOp({ title: '演出データを保存', needReason: true, lines: <p>即時に反映されます。標準演出は削除できません。部品構成が同じ「色違い」は保存できません。</p>, run: async (x) => { const r = await A('/api/admin/actionfx', { items: list, reason: x.reason }, 'PUT'); if (r) { setList(r.items.filter((f: any) => !f.anim)); setDirty(false); showToast('保存しました（カタログ再読込で全画面に反映）'); } return !!r; } });
   const shown = list.filter((x) => x.category === cat).sort((a, b) => (a.acquisition === 'default' ? -1 : b.acquisition === 'default' ? 1 : RAR.indexOf(a.rarity) - RAR.indexOf(b.rarity)));
   return (
     <Panel title="演出・アイテム管理" right={<><button class="adm-btn sm" disabled={!dirty} onClick={load}>変更を破棄</button><button class="adm-btn primary" disabled={!dirty} onClick={save}>保存…</button></>}>

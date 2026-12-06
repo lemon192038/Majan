@@ -6,7 +6,9 @@
 import type { DB } from './db/index.js';
 import type { Content } from './content.js';
 import { err } from './util.js';
-import { banners } from './config/runtime.js';
+import { banners, setDerivedFx, type RuntimeFx } from './config/runtime.js';
+import { ANIM_FX_CATEGORIES, type FxCategory } from './config/actionfx.js';
+import { RARITIES, type Rarity } from './config/catalog.js';
 
 export const ANIM_ACTIONS = ['pon', 'chi', 'kan', 'riichi', 'tsumo', 'ron', 'special'] as const;
 export type AnimAction = typeof ANIM_ACTIONS[number];
@@ -29,15 +31,18 @@ export interface AnimLayer {
 export const ANIM_KINDS = ['gacha', 'mahjong'] as const;
 export type AnimKind = typeof ANIM_KINDS[number];
 export interface AnimData {
-  /** 種類（D-069）: gacha=ガチャ演出（開始・登場・結果前）、mahjong=麻雀演出（ポン・リーチ等への自動挿入） */
+  /** 種類（D-069）: gacha=ガチャ演出（開始・登場・結果前）、mahjong=麻雀演出（D-070: 演出アイテムとして入手・装備） */
   kind: AnimKind;
+  /** D-070: 麻雀演出のアイテム設定（所属カテゴリ・レアリティ・排出プール）。ガチャ演出は null */
+  item: AnimItem | null;
   name: string; description: string; rarities: string[];
   thumb: string | null; logo: string | null; main: string | null; bg: string | null;
   dur: number; bgColor: string; bgm: string | null; bgmVolume: number; shake: number;
   layers: AnimLayer[];
-  /** Phase 4: 麻雀アクション自動挿入（保存のみ先行） */
+  /** Phase 4 の自動挿入（D-070 で廃止。互換のため形だけ保持し常に OFF） */
   auto: { on: boolean; actions: AnimAction[]; timing: 'start' | 'replace'; priority: number; random: boolean; gachas: string[]; chars: string[] };
 }
+export interface AnimItem { category: FxCategory; rarity: Rarity; pool: string | null; icon: string; color: string }
 export type AnimStatus = 'draft' | 'published' | 'hidden';
 export interface AnimRow extends AnimData { id: string; status: AnimStatus; version: number; created_at: number; updated_at: number; created_by: number | null }
 
@@ -46,8 +51,15 @@ const ASSET = /^a_[0-9a-f]{24}$/;
 const MAX_LAYERS = 40;
 const MAX_DUR = 30000;
 
-/** 種類が未保存の旧データは、自動挿入ONなら麻雀演出、それ以外はガチャ演出とみなす */
-const withKind = (d: any) => ({ ...d, kind: ANIM_KINDS.includes(d.kind) ? d.kind : d.auto?.on ? 'mahjong' : 'gacha' });
+/** 種類が未保存の旧データは、自動挿入ONなら麻雀演出、それ以外はガチャ演出とみなす。麻雀演出でアイテム設定が無ければ自動挿入の対象アクションから決める */
+const withKind = (d: any) => {
+  const kind = ANIM_KINDS.includes(d.kind) ? d.kind : d.auto?.on ? 'mahjong' : 'gacha';
+  const act = d.auto?.actions?.[0];
+  const item = kind === 'mahjong' ? d.item ?? { category: act === 'special' || !ANIM_FX_CATEGORIES.includes(act) ? 'other' : act, rarity: 'N', pool: null, icon: '🎬', color: '#ffcc66' } : null;
+  return { ...d, kind, item, auto: { ...d.auto, on: false } };
+};
+/** アニメーション → 演出アイテムID（カテゴリ変更でも変わらない） */
+export const animFxId = (animId: string) => `fx_anim_${animId.slice(3)}`;
 
 export function createAnimations(db: DB, content: Content) {
   const state = { list: [] as AnimRow[], loaded: null as Promise<void> | null };
@@ -128,14 +140,24 @@ export function createAnimations(db: DB, content: Content) {
     const actions = (Array.isArray(a.actions) ? a.actions : []).filter((v): v is AnimAction => ANIM_ACTIONS.includes(v as AnimAction));
     const rarities = (Array.isArray(x.rarities) ? x.rarities : []).filter((v): v is string => typeof v === 'string' && content.rarities().some((r) => r.id === v));
     const kind = pick(x.kind, ANIM_KINDS, (x.auto as any)?.on ? 'mahjong' : 'gacha', '種類');
+    let item: AnimItem | null = null;
+    if (kind === 'mahjong') {
+      const it = (x.item ?? {}) as Record<string, unknown>;
+      if (!ANIM_FX_CATEGORIES.includes(it.category as FxCategory)) throw err(400, 'invalid', '所属（ポン・チー・カン・ツモ・ロン・リーチ・その他）を選択してください。');
+      if (!RARITIES.includes(it.rarity as Rarity)) throw err(400, 'invalid', 'レアリティを選択してください。');
+      if (it.pool !== undefined && it.pool !== null && it.pool !== '' && (typeof it.pool !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(it.pool))) throw err(400, 'invalid', '排出プールIDが不正です。');
+      const icon = it.icon === undefined || it.icon === '' ? '🎬' : it.icon;
+      if (typeof icon !== 'string' || [...icon].length > 4) throw err(400, 'invalid', 'アイコンは4文字以内です。');
+      item = { category: it.category as FxCategory, rarity: it.rarity as Rarity, pool: (it.pool as string) || null, icon, color: color(it.color, '#ffcc66', 'アイコン色') };
+    }
     return {
-      kind,
+      kind, item,
       name: str(x.name, 'アニメーション名', 40, true), description: str(x.description, '説明', 300), rarities,
       thumb: await asset(x.thumb, 'サムネイル', 'image'), logo: await asset(x.logo, 'ロゴ', 'image'), main: await asset(x.main, 'メイン画像', 'image'), bg: await asset(x.bg, '背景画像', 'image'),
       dur, bgColor: color(x.bgColor, '#000000', '背景色'), bgm: await asset(x.bgm, 'BGM', 'audio'), bgmVolume: num(x.bgmVolume, 0.6, 0, 1, 'BGMの音量'), shake: num(x.shake, 0, 0, 40, '画面揺れ'),
       layers,
       auto: {
-        on: kind === 'mahjong' && a.on === true, actions: [...new Set(actions)], timing: a.timing === 'replace' ? 'replace' : 'start', priority: num(a.priority, 0, -1000, 1000, '優先順位'), random: a.random !== false,
+        on: false, actions: [...new Set(actions)], timing: a.timing === 'replace' ? 'replace' : 'start', priority: num(a.priority, 0, -1000, 1000, '優先順位'), random: a.random !== false,
         gachas: (Array.isArray(a.gachas) ? a.gachas : []).filter((v): v is string => typeof v === 'string').slice(0, 50).map((v) => v.slice(0, 40)),
         chars: (Array.isArray(a.chars) ? a.chars : []).filter((v): v is string => typeof v === 'string').slice(0, 200).map((v) => v.slice(0, 40)),
       },
@@ -158,11 +180,15 @@ export function createAnimations(db: DB, content: Content) {
     state.list.push(a);
     return a;
   }
+  /** 演出アイテムとして所持しているプレイヤー数 */
+  const owners = async (id: string) => Number((await db.prepare("SELECT COUNT(*) AS n FROM inventory WHERE item_type = 'actionfx' AND item_id = ?").get(animFxId(id)) as { n: number }).n);
   async function update(actor: number, id: string, body: Record<string, unknown>) {
     const a = get(id);
     if (body.version !== undefined && Number(body.version) !== a.version) throw err(409, 'conflict', '他の管理者が先に更新しました。再読み込みしてください。');
     const next = await validate(body);
     if (next.kind !== a.kind && usedBy(id).length) throw err(409, 'in_use', `使用中のため種類を変更できません（${usedBy(id).join('、')}）。`);
+    if ((next.kind !== a.kind || next.item?.category !== a.item?.category || next.item?.rarity !== a.item?.rarity) && a.kind === 'mahjong' && await owners(id))
+      throw err(409, 'in_use', '所持しているプレイヤーがいるため、種類・所属・レアリティは変更できません。');
     const before = structuredClone(a);
     Object.assign(a, next, { version: a.version + 1, updated_at: Date.now() });
     await persist(a, actor);
@@ -176,6 +202,7 @@ export function createAnimations(db: DB, content: Content) {
     if (!['draft', 'published', 'hidden'].includes(status)) throw err(400, 'invalid', '公開状態が不正です。');
     const a = get(id);
     if (status === 'published' && !a.layers.some((l) => l.type !== 'sound' && !l.hidden) && !a.bg && !a.main && !a.logo) throw err(400, 'invalid', '表示する素材がありません。');
+    if (status === 'draft' && a.kind === 'mahjong' && a.status !== 'draft' && await owners(id)) throw err(409, 'in_use', '所持しているプレイヤーがいるため下書きに戻せません（非公開にすると排出だけ停止します）。');
     const before = a.status;
     Object.assign(a, { status, version: a.version + 1, updated_at: Date.now() });
     await persist(a, actor);
@@ -193,12 +220,31 @@ export function createAnimations(db: DB, content: Content) {
     const a = get(id);
     const used = usedBy(id);
     if (used.length) throw err(409, 'in_use', `使用中のため削除できません（${used.join('、')}）。非公開にしてください。`);
+    if (a.kind === 'mahjong' && await owners(id)) throw err(409, 'in_use', '所持しているプレイヤーがいるため削除できません。非公開にしてください。');
     await db.prepare('UPDATE admin_animations SET deleted_at = ?, updated_by = ? WHERE id = ?').run(Date.now(), actor, id);
     state.list = state.list.filter((x) => x.id !== id);
     return a;
   }
-  /** ゲームへ配信する公開分（再生に必要なデータのみ） */
-  const published = () => state.list.filter((a) => a.status === 'published').map(({ created_by: _b, created_at: _c, ...a }) => a);
+  /** ゲームへ配信する公開分（再生に必要なデータのみ）。非公開の麻雀演出も所持者が再生できるよう配信する（排出は停止） */
+  const published = () => state.list.filter((a) => a.status === 'published' || (a.status === 'hidden' && a.kind === 'mahjong')).map(({ created_by: _b, created_at: _c, ...a }) => a);
+  /** D-070: 麻雀演出 → 演出アイテム（ガチャ・所持・装備・図鑑・交換は既存の演出アイテムの仕組みをそのまま使う） */
+  function toFx(a: AnimRow): RuntimeFx {
+    const it = a.item!;
+    return {
+      id: animFxId(a.id), name: a.name.slice(0, 30), category: it.category, rarity: it.rarity, icon: it.icon, color: it.color, acquisition: 'gacha', version: String(a.version),
+      // レシピは再生時間のみ有効（表示はアニメーションで行う）。旧クライアント向けの最低限の内容
+      recipe: { dur: Math.max(300, Math.min(6000, a.dur)), bg: { k: 'none', c: [] }, parts: [], word: { f: 'gothic', fill: '#ffffff', stroke: '#1a1240', glow: it.color, m: 'slam' }, sfx: { k: 'whoosh' } },
+      pool: it.pool ?? 'anim', anim: a.id, published: a.status === 'published',
+    };
+  }
+  let fxCache: RuntimeFx[] = [];
+  let fxKey = '';
+  setDerivedFx(() => {
+    const src = state.list.filter((a) => a.kind === 'mahjong' && a.item && a.status !== 'draft');
+    const key = src.map((a) => `${a.id}:${a.version}:${a.status}`).join('|');
+    if (key !== fxKey) { fxKey = key; fxCache = src.map(toFx); }
+    return fxCache;
+  });
 
   /** ガチャ演出に指定できるか（存在し、種類が gacha）。null/空は可 */
   function assertGacha(ids: unknown[], where: string) {

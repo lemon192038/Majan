@@ -5,9 +5,12 @@
  */
 import type { Rarity } from './catalog.js';
 
-export type FxCategory = 'pon' | 'chi' | 'kan' | 'tsumo' | 'ron' | 'riichi' | 'stick';
-export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick'];
-export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン', riichi: 'リーチ', stick: '供託棒' };
+/** other＝その他（D-070: 役満・数え役満の和了時にツモ/ロン演出の代わりに再生。管理者作成の麻雀演出用） */
+export type FxCategory = 'pon' | 'chi' | 'kan' | 'tsumo' | 'ron' | 'riichi' | 'stick' | 'other';
+export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick', 'other'];
+export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン', riichi: 'リーチ', stick: '供託棒', other: 'その他' };
+/** 管理者作成アニメーション（麻雀演出）の所属先に選べるカテゴリ */
+export const ANIM_FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'other'];
 
 /** 供託棒（リーチ棒）のスキン。対局卓に置かれる棒の見た目だけを変える */
 export type StickPattern = 'plain' | 'stripes' | 'dots' | 'wood' | 'check' | 'marble' | 'wave' | 'circuit' | 'gold' | 'crystal' | 'flame' | 'galaxy' | 'scale' | 'rainbow' | 'brick' | 'bone';
@@ -51,6 +54,8 @@ export interface ActionFx {
   stick?: StickSkin;
   /** 排出されるガチャのプール（未指定は恒常の 'actionfx'）。期間限定ガチャ専用の演出に使う */
   pool?: string;
+  /** D-070: 管理者作成アニメーション（麻雀演出）の ID。指定時はレシピの代わりにこのアニメーションを再生 */
+  anim?: string;
 }
 
 const DUR: Record<Rarity, number> = { N: 900, R: 1050, SR: 1250, SSR: 1500, UR: 1800, LR: 2300 };
@@ -64,7 +69,7 @@ const w = (f: W['f'], fill: string, stroke: string, glow: string, m: W['m']): W 
 
 /** 標準演出（初期装備・フォールバック） */
 /** 演出の重複判定に使う構成シグネチャ（色以外の要素） */
-export const fxSignature = (f: { category: string; recipe: FxRecipe; stick?: StickSkin }) => f.category === 'stick'
+export const fxSignature = (f: { category: string; recipe: FxRecipe; stick?: StickSkin; anim?: string }) => f.anim ? JSON.stringify(['anim', f.anim]) : f.category === 'stick'
   ? JSON.stringify(['stick', f.stick?.pat, f.stick?.g ?? '', f.stick?.anim, ...(f.stick?.deco ? [f.stick.deco] : [])])
   : JSON.stringify([f.recipe.parts.map((p) => [p.p, p.g ?? '', p.m ?? '']), f.recipe.pt?.k ?? '', f.recipe.word.m, f.recipe.word.f, f.recipe.bg.k]);
 
@@ -78,7 +83,7 @@ const STD = (category: FxCategory): ActionFx => category === 'stick' ? {
   id: 'fx_stick_std', name: '標準', category, rarity: 'N', icon: '▬', color: '#ffffff', acquisition: 'default', version: V, recipe: STICK_RECIPE,
   stick: { pat: 'plain', body: ['#ffffff', '#f2f2f2'], mark: '#e0182b', anim: 'none' },
 } : ({
-  id: `fx_${category}_std`, name: '標準', category, rarity: 'N', icon: FX_WORD[category][0], color: '#8ab0ff', acquisition: 'default', version: V,
+  id: `fx_${category}_std`, name: '標準', category, rarity: 'N', icon: category === 'other' ? '✦' : FX_WORD[category][0], color: '#8ab0ff', acquisition: 'default', version: V,
   recipe: {
     dur: category === 'tsumo' || category === 'ron' ? 1600 : 800,
     bg: { k: 'none', c: [] },
@@ -438,7 +443,7 @@ export const fxPool = (f: { pool?: string }) => f.pool ?? 'actionfx';
 const each = (n: number, cats: FxCategory[]) => Object.fromEntries(cats.map((c) => [c, n])) as Partial<Record<FxCategory, number>>;
 export const FX_POOL_SIZE: Record<string, Partial<Record<FxCategory, number>>> = {
   actionfx: each(20, ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi']),
-  shingeki: each(10, FX_CATEGORIES),
+  shingeki: each(10, FX_CATEGORIES.filter((c) => c !== 'other')),
   stick: { stick: 120 },
 };
 export const fxById = (id: string) => ACTION_FX.find((x) => x.id === id);

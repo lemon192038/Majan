@@ -388,7 +388,7 @@ export async function exchangeFx(db: DB, accountId: number, itemId: string) {
   const f = fxById(itemId);
   if (!f || f.acquisition !== 'gacha' || f.published === false) throw err(404, 'not_found', MSG.notFound);
   // 期間限定ガチャの演出は、そのガチャの開催期間中のみ交換可能
-  if (fxPool(f) !== 'actionfx' && !banners().some((b) => b.kind === 'actionfx' && b.pool === fxPool(f) && bannerOpen(b))) throw err(400, 'closed', 'この演出の交換期間は終了しました。');
+  if (fxPool(f) !== 'actionfx' && !banners().some((b) => b.kind === 'actionfx' && bannerOpen(b) && (b.items?.length ? b.items.includes(f.id) : b.pool === fxPool(f)))) throw err(400, 'closed', 'この演出の交換期間は終了しました。');
   return tx(db, async () => {
     if (await ownsItem(db, accountId, 'actionfx', f.id)) throw err(409, 'owned', 'すでに所持しています。');
     await post(db, accountId, 'FP', -FX_EXCHANGE_COST[f.rarity], 'fx_exchange', f.id, null);

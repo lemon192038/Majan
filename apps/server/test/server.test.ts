@@ -204,7 +204,7 @@ describe('アクション演出（D-054）', () => {
     const id = u.account.id;
     await grantCC(db, id, 1_000_000, 'test', null, null);
     let st = await api('/api/actionfx', { token: u.token });
-    expect(st.data.loadout).toEqual({ pon: 'fx_pon_std', chi: 'fx_chi_std', kan: 'fx_kan_std', tsumo: 'fx_tsumo_std', ron: 'fx_ron_std', riichi: 'fx_riichi_std', stick: 'fx_stick_std' });
+    expect(st.data.loadout).toEqual({ pon: 'fx_pon_std', chi: 'fx_chi_std', kan: 'fx_kan_std', tsumo: 'fx_tsumo_std', ron: 'fx_ron_std', riichi: 'fx_riichi_std', stick: 'fx_stick_std', other: 'fx_other_std' });
     // 常に先頭アイテムを引く乱数 → 2回目以降は重複になり FP が加算される
     const first = (n: number) => 0 * n;
     const a = await gachaPull(db, id, 'actionfx', 1, { rand: first });
@@ -269,7 +269,7 @@ describe('アクション演出（D-054）', () => {
     c.ws.send(JSON.stringify({ t: 'watch', matchId: r.data.matchId }));
     const s1 = await c.wait((m) => m.t === 'state');
     expect(s1.players[s1.seat].fx.ron).toBe(lr);
-    for (const [i, p] of (s1.players as { fx: Record<string, string> }[]).entries()) if (i !== s1.seat) expect(Object.keys(p.fx).sort()).toEqual(['chi', 'kan', 'pon', 'riichi', 'ron', 'stick', 'tsumo']);
+    for (const [i, p] of (s1.players as { fx: Record<string, string> }[]).entries()) if (i !== s1.seat) expect(Object.keys(p.fx).sort()).toEqual(['chi', 'kan', 'other', 'pon', 'riichi', 'ron', 'stick', 'tsumo']);
     // リーチ演出・供託棒スキンも同じ仕組みで装備・配信される（他家にも見える装備情報のみ）
     expect(s1.players[s1.seat].fx.stick).toBe('fx_stick_amaterasu');
     expect(s1.players[s1.seat].fx.riichi).toBe('fx_riichi_genesis');

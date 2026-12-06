@@ -78,7 +78,7 @@ describe('管理API', () => {
     const d = await api('/api/admin/dashboard', { token: sup.token });
     expect(d.status).toBe(200);
     expect(d.data.users).toBeGreaterThanOrEqual(2);
-    expect(d.data.actionFx.total).toBe(317);
+    expect(d.data.actionFx.total).toBe(318);
     const s = await api('/api/admin/players?q=player_a', { token: sup.token });
     expect(s.data.rows[0].public_id).toBe(u.account.public_id);
     const det = await api(`/api/admin/players/${u.account.public_id}`, { token: sup.token });

@@ -54,8 +54,13 @@ const state = {
 
 export const settings = () => state.settings;
 export const banners = () => state.banners;
-export const fxItems = () => state.fx;
-export const fxFind = (id: string) => state.fx.find((f) => f.id === id);
+/** D-070: 管理者作成アニメーション（麻雀演出）由来の演出アイテム。animations.ts が登録する */
+let derivedFx: () => RuntimeFx[] = () => [];
+export const setDerivedFx = (f: () => RuntimeFx[]) => { derivedFx = f; };
+/** 保存済み（レシピ）演出のみ。管理画面の演出編集で保存する対象 */
+export const recipeFxItems = () => state.fx;
+export const fxItems = (): RuntimeFx[] => { const d = derivedFx(); return d.length ? [...state.fx, ...d] : state.fx; };
+export const fxFind = (id: string) => state.fx.find((f) => f.id === id) ?? derivedFx().find((f) => f.id === id);
 
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10); // JST 日付
 const nowJst = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 16); // JST 'YYYY-MM-DDTHH:MM'
@@ -76,11 +81,11 @@ export function poolOf(b: RuntimeBanner, r: Rarity): string[] {
 export const weightOf = (b: RuntimeBanner, id: string) => b.weights?.[id] ?? 1;
 function rawPool(b: RuntimeBanner, r: Rarity): string[] {
   if (b.items?.length) {
-    const fromList = (id: string) => b.kind === 'character' ? CHARACTERS.find((c) => c.id === id)?.rarity : b.kind === 'costume' ? COSTUMES.find((c) => c.id === id)?.rarity : fxFind(id)?.rarity;
+    const fromList = (id: string) => b.kind === 'character' ? CHARACTERS.find((c) => c.id === id)?.rarity : b.kind === 'costume' ? COSTUMES.find((c) => c.id === id)?.rarity : (() => { const f = fxFind(id); return f && f.published !== false ? f.rarity : undefined; })();
     return b.items.filter((id) => fromList(id) === r);
   }
   if (b.kind === 'character') return CHARACTERS.filter((c) => c.rarity === r && c.acquisition === 'gacha').map((c) => c.id);
-  if (b.kind === 'actionfx') return state.fx.filter((f) => f.rarity === r && fxInPool(f) && fxPool(f) === b.pool).map((f) => f.id);
+  if (b.kind === 'actionfx') return fxItems().filter((f) => f.rarity === r && fxInPool(f) && fxPool(f) === b.pool).map((f) => f.id);
   return COSTUMES.filter((c) => c.rarity === r && c.acquisition === 'gacha').map((c) => c.id);
 }
 

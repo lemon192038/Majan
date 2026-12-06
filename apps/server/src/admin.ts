@@ -13,7 +13,7 @@ import type { MatchManager } from './match/manager.js';
 import { CHARACTERS, COSMETICS, COSTUMES, RARITIES } from './config/catalog.js';
 import { CURRENT_SEASON, TIERS } from './config/progression.js';
 import {
-  GameSettings, RuntimeBanner, RuntimeFx, banners, fxItems, poolOf, mergeSettings, saveKey, settings, validateBanners, validateFx, validateSettings,
+  GameSettings, RuntimeBanner, RuntimeFx, banners, fxItems, recipeFxItems, poolOf, mergeSettings, saveKey, settings, validateBanners, validateFx, validateSettings,
 } from './config/runtime.js';
 import { ApiError, MSG, RateLimiter, err, verifyPassword } from './util.js';
 import type { CharStatus, Content } from './content.js';
@@ -423,9 +423,10 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
   route('PUT', '/api/admin/actionfx', true, async (c) => {
     const s = await staff(c, 'actionfx');
     const reason = reasonOf(c);
-    const list = c.body.items as RuntimeFx[];
+    // 麻雀演出（アニメーション由来, D-070）はアニメーション制作側で管理するため保存対象外
+    const list = Array.isArray(c.body.items) ? (c.body.items as RuntimeFx[]).filter((f) => !f?.anim) : c.body.items as RuntimeFx[];
     try { validateFx(list); } catch (e) { throw configError(e); }
-    const before = fxItems();
+    const before = recipeFxItems();
     // 差分だけ記録（全件は admin_backups に退避済み）
     const changed = list.filter((f) => JSON.stringify(f) !== JSON.stringify(before.find((x) => x.id === f.id))).map((f) => f.id);
     const removed = before.filter((f) => !list.some((x) => x.id === f.id)).map((f) => f.id);

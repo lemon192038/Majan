@@ -67,7 +67,7 @@ function botName(usedBases: Set<string>): string {
 function botFx(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const c of FX_CATEGORIES) {
-    const pool = fxItems().filter((f) => f.category === c && fxInPool(f) && (f.rarity === 'N' || f.rarity === 'R' || f.rarity === 'SR'));
+    const pool = fxItems().filter((f) => f.category === c && !f.anim && fxInPool(f) && (f.rarity === 'N' || f.rarity === 'R' || f.rarity === 'SR'));
     out[c] = randomInt(3) === 0 || !pool.length ? defaultFx(c) : pool[randomInt(pool.length)].id;
   }
   return out;

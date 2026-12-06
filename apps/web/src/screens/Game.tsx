@@ -8,8 +8,6 @@ import { meldLayout } from '../game/meldLayout';
 import { ActionFxPlayer, playMs } from '../actionfx/ActionFxPlayer';
 import { FxCategory, FxDef, meldCategory, resolveFx } from '../actionfx/data';
 import { StickView } from '../actionfx/StickView';
-import { GameAnim, autoAnim } from '../anim/GameAnim';
-import type { AnimAction, AutoAnim } from '../anim/auto';
 import { CALL_WORD, PresentEvent, bounce, fxEnabled, flyTile, speedMul, wait } from '../game/presenter';
 
 const WIND = ['東', '南', '西', '北'];
@@ -56,22 +54,7 @@ export function GameScreen(p: { matchId: string }) {
   // アクション演出（ポン・チー・カン）: 1つずつ再生（キューで重複防止）。装備は対局開始時のスナップショット
   const [afx, setAfx] = useState<{ id: number; seat: number; where: string; fx: FxDef; mul: number } | null>(null);
   const afxDone = useRef<(() => void) | null>(null);
-  // 管理者作成アニメーションの自動挿入（D-064）
-  const [ganim, setGanim] = useState<{ id: number; anim: AutoAnim; action: AnimAction } | null>(null);
-  const ganimDone = useRef<(() => void) | null>(null);
-  const playAuto = (anim: AutoAnim, action: AnimAction) => new Promise<void>((res) => {
-    const id = Math.random();
-    const end = () => { if (ganimDone.current === end) ganimDone.current = null; setGanim((g) => (g?.id === id ? null : g)); res(); };
-    ganimDone.current?.();
-    ganimDone.current = end;
-    setGanim({ id, anim, action });
-  });
-  const playAction = async (seat: number, cat: FxCategory, mul: number) => {
-    const a = autoAnim(cat as AnimAction, stRef.current?.players?.[seat]?.characterId);
-    if (!a) return playStd(seat, cat, mul);
-    if (a.auto?.timing === 'replace') return playAuto(a, cat as AnimAction);
-    await Promise.all([playAuto(a, cat as AnimAction), playStd(seat, cat, mul)]);
-  };
+  const playAction = (seat: number, cat: FxCategory, mul: number) => playStd(seat, cat, mul);
   const playStd = (seat: number, cat: FxCategory, mul: number) => new Promise<void>((res) => {
     const s = stRef.current;
     const fx = resolveFx(s?.players?.[seat]?.fx?.[cat], cat);
@@ -88,7 +71,7 @@ export function GameScreen(p: { matchId: string }) {
     setPops((x) => [...x, { id, seat, text, kind }]);
     setTimeout(() => setPops((x) => x.filter((y) => y.id !== id)), Math.max(450, 1100 * mul));
   };
-  const resetFx = () => { afxDone.current?.(); ganimDone.current?.(); queue.current = []; setPending(new Set()); setPops([]); feltRef.current?.querySelectorAll('.fly-tile').forEach((e) => e.remove()); };
+  const resetFx = () => { afxDone.current?.(); queue.current = []; setPending(new Set()); setPops([]); feltRef.current?.querySelectorAll('.fly-tile').forEach((e) => e.remove()); };
   const geom = (seat: number) => {
     const s = stRef.current; const n = s.players.length; const d = (seat - (s.seat ?? 0) + n) % n;
     const where = d === 0 ? 'bottom' : n === 3 ? (d === 1 ? 'right' : 'left') : ['bottom', 'right', 'top', 'left'][d];
@@ -346,7 +329,6 @@ export function GameScreen(p: { matchId: string }) {
           {st.players.map((_: any, s: number) => zone(s))}
         </div>
         {st.players.map((_: any, s: number) => portrait(s))}
-        {ganim && <GameAnim key={ganim.id} anim={ganim.anim} action={ganim.action} onDone={() => ganimDone.current?.()} />}
         {afx && <ActionFxPlayer key={afx.id} fx={afx.fx} mode="seat" pos={afx.where} mul={afx.mul} maxMs={afxCallMax()} name={stRef.current?.players?.[afx.seat]?.name} onDone={() => afxDone.current?.()} />}
         {pops.map((x) => <div class={`call-pop ${posName(x.seat)} k-${x.kind}`} key={x.id} role="status">{x.text}</div>)}
         <div class="hud-l">
@@ -459,22 +441,17 @@ const afxCallMax = () => Number(catalog.value?.config?.fx?.afxCallMaxMs) || AFX_
 
 const LIMIT_RANK: Record<string, number> = { '満貫': 1, '跳満': 2, '倍満': 3, '三倍満': 4, '数え役満': 5, '役満': 5 };
 
-/** 和了時のカットイン演出（ロン／ツモ） */
+/** 和了時のカットイン演出（ロン／ツモ）。役満・数え役満は「その他」枠に装備した演出を優先（D-070） */
 function WinCutin(p: { st: any; w: any; onDone: () => void }) {
-  const { st, w } = p;
-  const info = st.players[w.seat];
-  const ron = w.from !== null;
-  // 自動挿入アニメーション（役満級は「特殊役」を優先）
-  const [auto] = useState(() => {
-    const special = (LIMIT_RANK[w.score?.limit] ?? 0) >= 5 ? autoAnim('special', info.characterId) : null;
-    const action: AnimAction = special ? 'special' : ron ? 'ron' : 'tsumo';
-    const anim = special ?? autoAnim(action, info.characterId);
-    return anim ? { anim, action } : null;
-  });
-  const left = useRef(auto && auto.anim.auto?.timing !== 'replace' ? 2 : 1);
-  const finish = () => { if (--left.current === 0) p.onDone(); };
-  if (auto?.anim.auto?.timing === 'replace') return <GameAnim anim={auto.anim} action={auto.action} onDone={p.onDone} />;
-  if (auto) return <><WinStd {...p} onDone={finish} /><GameAnim anim={auto.anim} action={auto.action} onDone={finish} /></>;
+  const info = p.st.players[p.w.seat];
+  if (settings.value.afxOn && (LIMIT_RANK[p.w.score?.limit] ?? 0) >= 5) {
+    const o = resolveFx(info.fx?.other, 'other');
+    if (o.acquisition !== 'default') return (
+      <div class="afx-win" onClick={p.onDone}>
+        <ActionFxPlayer fx={o} mode="full" mul={speedMul(0)} maxMs={8000} charId={info.characterId} name={info.name} onDone={p.onDone} />
+      </div>
+    );
+  }
   return <WinStd {...p} />;
 }
 
@@ -487,7 +464,7 @@ function WinStd(p: { st: any; w: any; onDone: () => void }) {
     const fx = resolveFx(info.fx?.[cat], cat);
     return (
       <div class="afx-win" onClick={p.onDone}>
-        <ActionFxPlayer fx={fx} mode="full" mul={speedMul(0)} maxMs={3200} charId={info.characterId} name={info.name} onDone={p.onDone} />
+        <ActionFxPlayer fx={fx} mode="full" mul={speedMul(0)} maxMs={fx.anim ? 5000 : 3200} charId={info.characterId} name={info.name} onDone={p.onDone} />
       </div>
     );
   }

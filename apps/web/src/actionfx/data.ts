@@ -5,9 +5,10 @@ import type { Rarity } from '../gacha/types';
  * 麻雀アクション演出のデータ（サーバーのカタログ /api/catalog の actionFx をそのまま使う）。
  * 再生処理（ActionFxPlayer）はレシピを解釈するだけなので、演出の追加はサーバー側のデータ追加のみで完結する。
  */
-export type FxCategory = 'pon' | 'chi' | 'kan' | 'tsumo' | 'ron' | 'riichi' | 'stick';
-export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick'];
-export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン', riichi: 'リーチ', stick: '供託棒' };
+/** other＝その他（D-070: 役満・数え役満の和了時にツモ/ロン演出の代わりに再生） */
+export type FxCategory = 'pon' | 'chi' | 'kan' | 'tsumo' | 'ron' | 'riichi' | 'stick' | 'other';
+export const FX_CATEGORIES: FxCategory[] = ['pon', 'chi', 'kan', 'tsumo', 'ron', 'riichi', 'stick', 'other'];
+export const FX_WORD: Record<FxCategory, string> = { pon: 'ポン', chi: 'チー', kan: 'カン', tsumo: 'ツモ', ron: 'ロン', riichi: 'リーチ', stick: '供託棒', other: 'その他' };
 /** カテゴリの表示名（「〇〇演出」/「供託棒スキン」） */
 export const fxKindLabel = (c: FxCategory) => (c === 'stick' ? '供託棒スキン' : `${FX_WORD[c]}演出`);
 export interface StickSkin { pat: string; body: [string, string]; mark: string; g?: string; glow?: string; anim: string; deco?: 'wings' | 'bat' }
@@ -24,11 +25,11 @@ export interface FxRecipe {
   cut?: boolean;
   voice?: string;
 }
-export interface FxDef { id: string; name: string; category: FxCategory; rarity: Rarity; icon: string; color: string; recipe: FxRecipe; acquisition: 'default' | 'gacha'; version: string; stick?: StickSkin; pool?: string }
+export interface FxDef { id: string; name: string; category: FxCategory; rarity: Rarity; icon: string; color: string; recipe: FxRecipe; acquisition: 'default' | 'gacha'; version: string; stick?: StickSkin; pool?: string; anim?: string; published?: boolean }
 
 /** カタログ未取得時でも必ず再生できる組み込みの標準演出 */
 const BUILTIN = (c: FxCategory): FxDef => ({
-  id: `fx_${c}_std`, name: '標準', category: c, rarity: 'N', icon: FX_WORD[c][0], color: '#8ab0ff', acquisition: 'default', version: 'builtin',
+  id: `fx_${c}_std`, name: '標準', category: c, rarity: 'N', icon: c === 'other' ? '✦' : FX_WORD[c][0], color: '#8ab0ff', acquisition: 'default', version: 'builtin',
   recipe: { dur: c === 'tsumo' || c === 'ron' ? 1600 : 800, bg: { k: 'none', c: [] }, parts: [], word: { f: 'gothic', fill: '#fff', stroke: '#1a1240', glow: c === 'ron' ? '#ff4060' : '#60c0ff', m: 'slam' }, sfx: { k: 'whoosh' }, cut: c === 'tsumo' || c === 'ron' },
 });
 
