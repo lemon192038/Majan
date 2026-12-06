@@ -33,7 +33,15 @@ export const DEFAULT_SETTINGS: GameSettings = {
 /** 管理用に拡張した演出（公開設定・期間限定） */
 export type RuntimeFx = ActionFx & { published?: boolean; from?: string | null; until?: string | null };
 /** 管理用に拡張したガチャ（公開設定・排出対象の明示指定） */
-export type RuntimeBanner = Banner & { visible?: boolean; items?: string[] };
+export type RuntimeBanner = Banner & {
+  visible?: boolean; items?: string[];
+  /** Phase 5（D-065）: 同レアリティ内の個別排出比率（重み。未指定=1） */
+  weights?: Record<string, number>;
+  /** バナー画像・ロゴ（素材ID）・説明 */
+  image?: string | null; logo?: string | null; description?: string;
+  /** 1人あたりの抽選回数上限（無料分を含む。未指定=無制限） */
+  limit?: number;
+};
 
 const state = {
   settings: structuredClone(DEFAULT_SETTINGS) as GameSettings,
@@ -48,12 +56,23 @@ export const fxItems = () => state.fx;
 export const fxFind = (id: string) => state.fx.find((f) => f.id === id);
 
 const today = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10); // JST 日付
-const inPeriod = (from?: string | null, until?: string | null) => { const d = today(); return (!from || from <= d) && (!until || d <= until); };
+const nowJst = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 16); // JST 'YYYY-MM-DDTHH:MM'
+/** 期間判定（日本時間）。日付のみの終了日はその日の 23:59 まで、日時指定はその分まで */
+const inPeriod = (from?: string | null, until?: string | null) => {
+  const n = nowJst(), d = today();
+  return (!from || from <= (from.length > 10 ? n : d)) && (!until || (until.length > 10 ? n < until : d <= until));
+};
 export const bannerOpen = (b: RuntimeBanner) => b.visible !== false && inPeriod(b.startAt, b.endAt);
 /** ガチャ排出対象の演出（公開中・期間内・ガチャ入手） */
 export const fxInPool = (f: RuntimeFx) => f.acquisition === 'gacha' && f.published !== false && inPeriod(f.from, f.until);
 
 export function poolOf(b: RuntimeBanner, r: Rarity): string[] {
+  const w = b.weights;
+  return w ? rawPool(b, r).filter((id) => (w[id] ?? 1) > 0) : rawPool(b, r);
+}
+/** 同レアリティ内の重み（未指定=1） */
+export const weightOf = (b: RuntimeBanner, id: string) => b.weights?.[id] ?? 1;
+function rawPool(b: RuntimeBanner, r: Rarity): string[] {
   if (b.items?.length) {
     const fromList = (id: string) => b.kind === 'character' ? CHARACTERS.find((c) => c.id === id)?.rarity : b.kind === 'costume' ? COSTUMES.find((c) => c.id === id)?.rarity : fxFind(id)?.rarity;
     return b.items.filter((id) => fromList(id) === r);
@@ -67,7 +86,8 @@ export function poolOf(b: RuntimeBanner, r: Rarity): string[] {
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 const isInt = (v: unknown, min = 0, max = 1e9) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const fail = (m: string): never => { throw Object.assign(new Error(m), { admin: true }); };
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
+const ASSET_ID = /^a_[0-9a-f]{24}$/;
 
 export function validateBanners(list: RuntimeBanner[]) {
   if (!Array.isArray(list)) fail('ガチャ一覧が不正です');
@@ -92,6 +112,13 @@ export function validateBanners(list: RuntimeBanner[]) {
       if (sum !== 100_000) fail(`${b.id}: ${label}の排出率の合計が100%ではありません（${(sum / 1000).toFixed(3)}%）`);
     }
     if (b.items !== undefined && (!Array.isArray(b.items) || b.items.some((x) => typeof x !== 'string'))) fail(`${b.id}: 排出対象が不正です`);
+    if (b.weights !== undefined) {
+      if (typeof b.weights !== 'object' || b.weights === null || Array.isArray(b.weights)) fail(`${b.id}: 個別排出比率が不正です`);
+      for (const [k, v] of Object.entries(b.weights)) if (typeof k !== 'string' || k.length > 60 || !isInt(v, 0, 10000)) fail(`${b.id}: 個別排出比率は0〜10000の整数です（${k}）`);
+    }
+    for (const k of ['image', 'logo'] as const) if (b[k] !== undefined && b[k] !== null && (typeof b[k] !== 'string' || !ASSET_ID.test(b[k] as string))) fail(`${b.id}: ${k === 'image' ? 'バナー画像' : 'ロゴ'}が不正です`);
+    if (b.description !== undefined && (typeof b.description !== 'string' || b.description.length > 500)) fail(`${b.id}: 説明は500文字以内です`);
+    if (b.limit !== undefined && b.limit !== null && !isInt(b.limit, 1, 100000)) fail(`${b.id}: 回数上限は1〜100000です`);
     for (const [r, v] of Object.entries(b.rates)) if ((v ?? 0) > 0 && poolOf(b, r as Rarity).length === 0) fail(`${b.id}: ${r} の排出対象がありません`);
     for (const [r, v] of Object.entries(b.guaranteedRates)) if ((v ?? 0) > 0 && poolOf(b, r as Rarity).length === 0) fail(`${b.id}: 確定枠 ${r} の排出対象がありません`);
     if (b.pity.ur !== undefined && !isInt(b.pity.ur, 1, 10000)) fail(`${b.id}: UR天井が不正です`);

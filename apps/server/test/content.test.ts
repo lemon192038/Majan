@@ -180,3 +180,58 @@ describe('アニメーション制作（D-061）', () => {
     expect(Number(audit.n)).toBeGreaterThanOrEqual(5);
   });
 });
+
+import { pickWeighted } from '../src/economy.js';
+describe('ガチャ制作（D-065）', () => {
+  let sup: Awaited<ReturnType<typeof user>>;
+  let original: any[] = [];
+  beforeAll(async () => {
+    sup = await user('gacha_boss');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(sup.account.id);
+    original = (await api('/api/admin/banners', { token: sup.token })).data.banners;
+  });
+  afterAll(async () => { await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: original, reason: 'テスト後の復元' } }); });
+
+  it('重み付き抽選（サーバー乱数）', () => {
+    const b: any = { weights: { a: 1, b: 3, c: 0 } };
+    const hit = (x: number) => pickWeighted(b, ['a', 'b'], () => x);
+    expect([0, 1, 2, 3].map(hit)).toEqual(['a', 'b', 'b', 'b']);
+  });
+
+  it('個別比率・画像/説明・回数上限・日時指定の期間を保存し、提供割合と抽選に反映', async () => {
+    const std = original.find((b) => b.id === 'standard');
+    const cat0 = (await api('/api/catalog')).data;
+    const ns = cat0.characters.filter((c: any) => c.rarity === 'N' && c.acquisition === 'gacha').map((c: any) => c.id);
+    expect(ns.length).toBeGreaterThanOrEqual(3);
+    const img = (await api('/api/admin/assets', { token: sup.token, body: { kind: 'background', name: 'バナー', data: PNG } })).data.id;
+    const mine = { ...structuredClone(std), id: 'test_custom', pool: 'test_custom', name: 'テスト制作ガチャ', visible: true, freeDaily: true, limit: 2,
+      items: ns.slice(0, 3), weights: { [ns[0]]: 3, [ns[1]]: 1, [ns[2]]: 0 }, image: img, logo: null, description: 'テスト用の説明',
+      startAt: '2026-01-01T00:00', endAt: null, rates: { N: 100 }, guaranteedRates: { N: 100 }, pity: {} };
+    // 不正値
+    for (const bad of [{ weights: { x: -1 } }, { weights: { x: 1.5 } }, { image: 'javascript:alert(1)' }, { limit: 0 }, { startAt: '2026-01-01 10:00' }, { description: 'x'.repeat(501) }]) {
+      expect((await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: [...original, { ...mine, ...bad }], reason: 'テスト' } })).status).toBe(400);
+    }
+    expect((await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: [...original, mine], reason: 'テスト' } })).status).toBe(200);
+    const cat = (await api('/api/catalog')).data;
+    const b = cat.banners.find((x: any) => x.id === 'test_custom');
+    expect(b).toMatchObject({ image: img, description: 'テスト用の説明', limit: 2 });
+    const rate = (id: string) => b.items.find((i: any) => i.itemId === id)?.rate;
+    expect(rate(ns[0])).toBeCloseTo(75);
+    expect(rate(ns[1])).toBeCloseTo(25);
+    expect(rate(ns[2])).toBeUndefined(); // 比率0は排出しない
+    // 回数上限（無料分を含む）
+    const u = await user('gacha_limit_user');
+    const f = await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'test_custom', count: 1, free: true, idempotencyKey: 'tc-free' } });
+    expect(f.status).toBe(200);
+    expect([ns[0], ns[1]]).toContain(f.data.results[0].itemId);
+    expect((await api('/api/gacha/state', { token: u.token })).data.used.test_custom).toBe(1);
+    const ten = await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'test_custom', count: 10, idempotencyKey: 'tc-10' } });
+    expect(ten.status).toBe(409);
+    expect(JSON.stringify(ten.data)).toMatch(/"limit"/);
+    // 開始前（日時指定）は引けない
+    const future = { ...mine, startAt: '2099-01-01T10:00' };
+    expect((await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: [...original, future], reason: 'テスト' } })).status).toBe(200);
+    expect((await api('/api/catalog')).data.banners.some((x: any) => x.id === 'test_custom')).toBe(false);
+    expect((await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'test_custom', count: 1, idempotencyKey: 'tc-f2' } })).status).toBe(400);
+  });
+});

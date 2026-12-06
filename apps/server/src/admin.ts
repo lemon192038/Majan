@@ -13,7 +13,7 @@ import type { MatchManager } from './match/manager.js';
 import { CHARACTERS, COSMETICS, COSTUMES, RARITIES } from './config/catalog.js';
 import { CURRENT_SEASON, TIERS } from './config/progression.js';
 import {
-  GameSettings, RuntimeBanner, RuntimeFx, banners, fxItems, mergeSettings, saveKey, settings, validateBanners, validateFx, validateSettings,
+  GameSettings, RuntimeBanner, RuntimeFx, banners, fxItems, poolOf, mergeSettings, saveKey, settings, validateBanners, validateFx, validateSettings,
 } from './config/runtime.js';
 import { ApiError, MSG, err, verifyPassword } from './util.js';
 import type { CharStatus, Content } from './content.js';
@@ -301,7 +301,9 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
   // ---------------- ガチャ・演出・ゲーム設定 ----------------
   const configError = (e: unknown) => { if (e instanceof ApiError) return e; return err(400, 'invalid', (e as Error).message); };
 
-  route('GET', '/api/admin/banners', true, async (c) => { await staff(c, 'gacha'); return { banners: banners() }; });
+  /** 「自動」設定時の排出対象（個別比率の編集画面用） */
+  const autoPools = () => Object.fromEntries(banners().map((b) => [b.id, RARITIES.flatMap((r) => poolOf({ ...b, items: undefined, weights: undefined }, r))]));
+  route('GET', '/api/admin/banners', true, async (c) => { await staff(c, 'gacha'); return { banners: banners(), autoPools: autoPools() }; });
   route('PUT', '/api/admin/banners', true, async (c) => {
     const s = await staff(c, 'gacha');
     const reason = reasonOf(c);
@@ -310,7 +312,7 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
     const before = banners();
     await saveKey(db, 'banners', list, s.id);
     await audit(s.id, 'banners', null, { count: list.length }, before, list, reason);
-    return { ok: true, banners: banners() };
+    return { ok: true, banners: banners(), autoPools: autoPools() };
   });
 
   // ---------------- ノーコード コンテンツ制作（D-060） ----------------

@@ -50,15 +50,19 @@ export function Shop() {
       {tab === 'gacha' && cat.banners.filter((b: any) => b.kind !== 'actionfx').map((b: any) => {
         const pool = state.pools.find((p: any) => p.pool === b.pool) ?? { since_lr: 0, since_ur: 0 };
         const freeUsed = state.freeUsed.includes(b.id);
+        const left = (x: any) => (x.limit ? x.limit - (state.used?.[x.id] ?? 0) : Infinity);
         return (
-          <div class="panel" style={{ background: 'linear-gradient(135deg,#3b2470,#1a1f5c)' }}>
-            <div class="row"><h2 style={{ margin: 0 }}>{b.name}</h2><span class="spacer" /><button class="btn small" onClick={() => setRates(b)}>提供割合</button></div>
-            <p class="muted">開催期間: {b.startAt} 〜 {b.endAt ?? '常設'} ／ 10回募集の最後の1枠は{b.kind === 'character' ? 'SSR' : 'SSR'}以上確定</p>
+          <div class={`panel${b.image ? ' gb-has-img' : ''}`} style={{ background: 'linear-gradient(135deg,#3b2470,#1a1f5c)' }}>
+            {b.image && <img class="gb-img" src={`/api/assets/${b.image}`} alt="" loading="lazy" />}
+            <div class="row">{b.logo ? <img class="gb-logo" src={`/api/assets/${b.logo}`} alt={b.name} /> : <h2 style={{ margin: 0 }}>{b.name}</h2>}<span class="spacer" /><button class="btn small" onClick={() => setRates(b)}>提供割合</button></div>
+            {b.description && <p class="gb-desc">{b.description}</p>}
+            <p class="muted">開催期間: {period(b.startAt)} 〜 {b.endAt ? period(b.endAt, true) : '常設'} ／ 10回募集の最後の1枠は{guarMin(b)}以上確定</p>
+            {b.limit && <p class="muted">1人{b.limit}回まで（残り{Math.max(0, b.limit - (state.used?.[b.id] ?? 0))}回）</p>}
             <p class="muted">天井: {b.pity.ur ? `UR以上 ${b.pity.ur}回（あと${b.pity.ur - pool.since_ur}回）` : ''}{b.pity.lr ? ` ／ LR ${b.pity.lr}回（あと${b.pity.lr - pool.since_lr}回）` : ''}（天井カウントは開催終了後も引き継がれます）</p>
             <div class="row">
-              {b.freeDaily && <button class="btn primary" disabled={busy || freeUsed} onClick={() => pull(b.id, 1, true)}>{freeUsed ? '本日の無料募集済み' : '無料で1回募集'}</button>}
-              <button class="btn" disabled={busy} onClick={() => setConfirm({ label: `${b.costSingle} CC で1回募集しますか？`, run: () => pull(b.id, 1) })}>1回募集 {b.costSingle} CC</button>
-              <button class="btn primary" disabled={busy} onClick={() => setConfirm({ label: `${b.costTen} CC で10回募集しますか？`, run: () => pull(b.id, 10) })}>10回募集 {b.costTen} CC</button>
+              {b.freeDaily && <button class="btn primary" disabled={busy || freeUsed || left(b) < 1} onClick={() => pull(b.id, 1, true)}>{freeUsed ? '本日の無料募集済み' : '無料で1回募集'}</button>}
+              <button class="btn" disabled={busy || left(b) < 1} onClick={() => setConfirm({ label: `${b.costSingle} CC で1回募集しますか？`, run: () => pull(b.id, 1) })}>1回募集 {b.costSingle} CC</button>
+              <button class="btn primary" disabled={busy || left(b) < 10} onClick={() => setConfirm({ label: `${b.costTen} CC で10回募集しますか？`, run: () => pull(b.id, 10) })}>10回募集 {b.costTen} CC</button>
             </div>
           </div>
         );
@@ -103,3 +107,8 @@ export function Shop() {
     </div>
   );
 }
+
+/** 期間表示（日付のみ／日時指定。日本時間） */
+function period(v: string, end = false) { return v.length > 10 ? `${v.slice(0, 10).replace(/-/g, '/')} ${v.slice(11)}` : `${v.replace(/-/g, '/')}${end ? ' 23:59' : ''}`; }
+/** 確定枠の最低レアリティ */
+function guarMin(b: any) { const order = ['N', 'R', 'SR', 'SSR', 'UR', 'LR']; const rs = Object.entries(b.guaranteedRates ?? {}).filter(([, v]) => (v as number) > 0).map(([r]) => r); return rs.sort((a, c) => order.indexOf(a) - order.indexOf(c))[0] ?? 'SSR'; }

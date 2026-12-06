@@ -975,3 +975,10 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .ga-overlay .ga-stage { width: min(100vw, calc(100dvh * 16 / 9)); border-radius: 0; }
 @keyframes ga-in { from { opacity: 0; } }
 .an-charpick { max-height: 150px; overflow-y: auto; border: 1px solid #ffffff1a; border-radius: 8px; padding: 6px; }
+
+/* ---------- 管理者作成ガチャの表示（D-065） ---------- */
+.gb-has-img { position: relative; overflow: hidden; }
+.gb-img { display: block; width: calc(100% + 32px); margin: -16px -16px 10px; max-height: 220px; object-fit: cover; }
+.gb-logo { max-height: 56px; max-width: 60%; object-fit: contain; }
+.gb-desc { white-space: pre-wrap; margin: 6px 0; }
+.adm-weights { margin: 4px 0; } .adm-weights summary { cursor: pointer; padding: 8px 0; min-height: 32px; }

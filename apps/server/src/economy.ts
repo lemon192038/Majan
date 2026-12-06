@@ -6,7 +6,7 @@ import {
 import { MISSIONS, MissionDef, MissionEvent, loginBonusFor } from './config/progression.js';
 import { MSG, err, jstDateKey, jstWeekKey } from './util.js';
 import { FX_CATEGORIES, FX_DUP_POINTS, FX_EXCHANGE_COST, FxCategory, defaultFx, fxPool } from './config/actionfx.js';
-import { bannerOpen, banners, fxFind, fxItems, poolOf, settings, RuntimeBanner } from './config/runtime.js';
+import { bannerOpen, banners, fxFind, fxItems, poolOf, settings, weightOf, RuntimeBanner } from './config/runtime.js';
 const fxById = fxFind;
 
 /** CC=クロニクルコイン / EP=交換P / FP=演出P / EVT=イベントP */
@@ -103,6 +103,10 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
       if (prev) return { results: JSON.parse(prev.result_items) as PullResult[], cost: Number(prev.cost), bannerId: prev.banner_id, recovered: true };
     }
     if (!open) throw err(400, 'closed', 'このガチャは現在開催されていません。');
+    if (b.limit) {
+      const used = await bannerUsed(db, accountId, b.id);
+      if (used + count > b.limit) throw err(409, 'limit', `このガチャは1人${b.limit}回までです（残り${Math.max(0, b.limit - used)}回）。`);
+    }
     let cost = count === 10 ? b.costTen : b.costSingle;
     if (opts.free) {
       if (!b.freeDaily || count !== 1) throw err(400, 'invalid', MSG.invalid);
@@ -132,7 +136,7 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
       st.since_ur = atLeastUR(rarity) ? 0 : st.since_ur + 1;
       const pool = poolOf(b, rarity);
       if (!pool.length) throw err(500, 'config', 'ガチャ設定に排出対象がありません。管理者にお問い合わせください。');
-      const itemId = pool[rand(pool.length)];
+      const itemId = pickWeighted(b, pool, rand);
       const type = b.kind === 'character' ? 'character' : b.kind === 'actionfx' ? 'actionfx' : 'costume';
       const isNew = await grantItem(db, accountId, type, itemId, `gacha:${b.id}`);
       let points = 0;
@@ -150,11 +154,25 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
   });
 }
 
+/** 同レアリティ内を重みで抽選（サーバー乱数） */
+export function pickWeighted(b: RuntimeBanner, pool: string[], rand: (n: number) => number): string {
+  const total = pool.reduce((a, id) => a + weightOf(b, id), 0);
+  let x = rand(total);
+  for (const id of pool) { x -= weightOf(b, id); if (x < 0) return id; }
+  return pool[pool.length - 1];
+}
+async function bannerUsed(db: DB, accountId: number, bannerId: string) {
+  const r = await db.prepare('SELECT COALESCE(SUM(pull_count),0) AS n FROM gacha_history WHERE account_id = ? AND banner_id = ?').get(accountId, bannerId) as { n: number };
+  return Number(r.n);
+}
+
 export async function gachaState(db: DB, accountId: number) {
   const rows = await db.prepare('SELECT pool, since_lr, since_ur, total FROM gacha_state WHERE account_id = ?').all(accountId) as { pool: string; since_lr: number; since_ur: number; total: number }[];
   const freeUsed: string[] = [];
   for (const b of banners().filter((x) => x.freeDaily)) if (await db.prepare('SELECT 1 FROM gacha_history WHERE account_id = ? AND banner_id = ?').get(accountId, `free_gacha:${b.id}:${jstDateKey()}`)) freeUsed.push(b.id);
-  return { pools: rows, freeUsed };
+  const used: Record<string, number> = {};
+  for (const b of banners().filter((x) => x.limit)) used[b.id] = await bannerUsed(db, accountId, b.id);
+  return { pools: rows, freeUsed, used };
 }
 
 /** 提供割合（個別アイテム単位） */
@@ -162,7 +180,8 @@ export function bannerRates(b: RuntimeBanner) {
   const items: { itemId: string; rarity: Rarity; rate: number; guaranteedRate: number }[] = [];
   for (const r of RARITIES) {
     const pool = poolOf(b, r);
-    for (const id of pool) items.push({ itemId: id, rarity: r, rate: (b.rates[r] ?? 0) / pool.length, guaranteedRate: (b.guaranteedRates[r] ?? 0) / pool.length });
+    const total = pool.reduce((a, id) => a + weightOf(b, id), 0);
+    for (const id of pool) { const k = weightOf(b, id) / total; items.push({ itemId: id, rarity: r, rate: (b.rates[r] ?? 0) * k, guaranteedRate: (b.guaranteedRates[r] ?? 0) * k }); }
   }
   return items;
 }

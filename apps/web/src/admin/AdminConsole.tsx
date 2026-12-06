@@ -5,7 +5,7 @@ import { go } from '../nav';
 import { ActionFxPlayer, FxIcon } from '../actionfx/ActionFxPlayer';
 import { StickView } from '../actionfx/StickView';
 import type { FxDef } from '../actionfx/data';
-import { AssetsAdmin, CharactersAdmin } from './ContentStudio';
+import { AssetSlot, AssetsAdmin, CharactersAdmin } from './ContentStudio';
 import { AnimationsAdmin } from './AnimStudio';
 
 /**
@@ -301,11 +301,43 @@ function RateEditor(p: { label: string; rates: Record<string, number>; onChange:
   );
 }
 
+/** 日付＋時刻（時刻が空なら日付のみ） */
+const joinDT = (d: string, t: string) => (t ? `${d}T${t.slice(0, 5)}` : d);
+
+/** 個別排出比率（同レアリティ内の重み）。表示確率はサーバーと同じ計算 */
+function WeightEditor(p: { b: any; candidates: [string, string, string][]; auto?: string[]; onChange: (w: Record<string, number> | undefined) => void }) {
+  const { b } = p;
+  const w = (id: string) => b.weights?.[id] ?? 1;
+  const set = (id: string, v: number) => { const n = { ...(b.weights ?? {}), [id]: Math.max(0, Math.min(10000, Math.floor(v || 0))) }; if (n[id] === 1) delete n[id]; p.onChange(Object.keys(n).length ? n : undefined); };
+  const ids = b.items ?? p.auto;
+  const pool = ids ? p.candidates.filter(([id]) => ids.includes(id)) : p.candidates;
+  const rars = ['LR', 'UR', 'SSR', 'SR', 'R', 'N'].filter((r) => (b.rates[r] ?? 0) > 0);
+  return (
+    <>
+      <h3>個別の排出比率 <small class="adm-muted">同じレアリティの中での比率（重み）。2にすると他の2倍出やすく、0で排出しません。ピックアップに使えます。</small></h3>
+      {rars.map((r) => {
+        const items = pool.filter(([, rr]) => rr === r);
+        const total = items.reduce((a, [id]) => a + w(id), 0);
+        if (!items.length) return null;
+        return (
+          <details class="adm-weights">
+            <summary><span class={`rar ${r}`}>{r}</span> {items.length}種・{b.rates[r]}%{items.some(([id]) => w(id) !== 1) ? '（個別設定あり）' : ''}</summary>
+            <table class="adm-table"><tr><th>対象</th><th>比率</th><th>実際の確率</th></tr>
+              {items.map(([id, , label]) => <tr><td>{label}</td><td><input type="number" min={0} max={10000} value={w(id)} onInput={(e) => set(id, Number((e.target as HTMLInputElement).value))} style={{ width: '80px' }} /></td><td>{total ? ((b.rates[r] * w(id)) / total).toFixed(3) : '0.000'}%</td></tr>)}
+            </table>
+          </details>
+        );
+      })}
+    </>
+  );
+}
+
 function Gacha() {
   const [list, setList] = useState<any[] | null>(null);
   const [sel, setSel] = useState(0);
   const [dirty, setDirty] = useState(false);
-  const load = () => void A('/api/admin/banners').then((r) => { if (r) { setList(r.banners); setDirty(false); } });
+  const [autoPools, setAutoPools] = useState<Record<string, string[]>>({});
+  const load = () => void A('/api/admin/banners').then((r) => { if (r) { setList(r.banners); setAutoPools(r.autoPools ?? {}); setDirty(false); } });
   useEffect(load, []);
   if (!list) return <p>読み込み中…</p>;
   const b = list[sel];
@@ -313,7 +345,10 @@ function Gacha() {
   const cat = catalog.value;
   const candidates: [string, string, string][] = !b ? [] : b.kind === 'actionfx' ? (cat.actionFx.items as FxDef[]).filter((f) => f.acquisition === 'gacha').map((f) => [f.id, f.rarity, `${f.category}：${f.name}`])
     : b.kind === 'character' ? cat.characters.map((c: any) => [c.id, c.rarity, c.name]) : cat.costumes.map((c: any) => [c.id, c.rarity, c.name]);
-  const save = () => confirmOp({ title: 'ガチャ設定を保存', needReason: true, lines: <p>保存すると即時に全プレイヤーへ反映されます（変更前の設定はバックアップに自動保存）。</p>, run: async (x) => { const r = await A('/api/admin/banners', { banners: list, reason: x.reason }, 'PUT'); if (r) { setList(r.banners); setDirty(false); showToast('保存しました'); } return !!r; } });
+  // 「自動」の排出対象（保存前の新規ガチャはガチャ入手のアイテムで代用。演出は候補自体がガチャ入手のみ）
+  const gachaOnly = new Set<string>(!b ? [] : b.kind === 'character' ? cat.characters.filter((c: any) => c.acquisition === 'gacha').map((c: any) => c.id) : b.kind === 'costume' ? cat.costumes.filter((c: any) => c.acquisition === 'gacha').map((c: any) => c.id) : candidates.map((c) => c[0]));
+  const autoIds = b && (autoPools[b.id]?.some((id) => candidates.some((c) => c[0] === id)) ? autoPools[b.id] : [...gachaOnly]);
+  const save = () => confirmOp({ title: 'ガチャ設定を保存', needReason: true, lines: <p>保存すると即時に全プレイヤーへ反映されます（変更前の設定はバックアップに自動保存）。</p>, run: async (x) => { const r = await A('/api/admin/banners', { banners: list, reason: x.reason }, 'PUT'); if (r) { setList(r.banners); setAutoPools(r.autoPools ?? {}); setDirty(false); showToast('保存しました'); } return !!r; } });
   return (
     <Panel title="ガチャ管理" right={<><button class="adm-btn sm" disabled={!dirty} onClick={load}>変更を破棄</button><button class="adm-btn primary" disabled={!dirty} onClick={save}>保存…</button></>}>
       <div class="adm-tabs">{list.map((x, i) => <button class={i === sel ? 'on' : ''} onClick={() => setSel(i)}>{x.visible === false ? '🔒 ' : ''}{x.name}</button>)}
@@ -323,8 +358,12 @@ function Gacha() {
         <label>名前<input value={b.name} onInput={(e) => upd({ name: (e.target as HTMLInputElement).value })} /></label>
         <label>種類<select value={b.kind} onChange={(e) => upd({ kind: (e.target as HTMLSelectElement).value, items: undefined })}><option value="character">キャラクター</option><option value="costume">衣装</option><option value="actionfx">演出</option></select></label>
         <label>天井プール<input value={b.pool} onInput={(e) => upd({ pool: (e.target as HTMLInputElement).value })} /></label>
-        <label>開始日<input type="date" value={b.startAt} onInput={(e) => upd({ startAt: (e.target as HTMLInputElement).value })} /></label>
-        <label>終了日（空=常設）<input type="date" value={b.endAt ?? ''} onInput={(e) => upd({ endAt: (e.target as HTMLInputElement).value || null })} /></label>
+        <label>開始日<input type="date" value={b.startAt.slice(0, 10)} onInput={(e) => upd({ startAt: joinDT((e.target as HTMLInputElement).value, b.startAt.slice(11)) })} /></label>
+        <label>開始時刻（空=0:00、日本時間）<input type="time" value={b.startAt.slice(11)} onInput={(e) => upd({ startAt: joinDT(b.startAt.slice(0, 10), (e.target as HTMLInputElement).value) })} /></label>
+        <label>終了日（空=常設）<input type="date" value={(b.endAt ?? '').slice(0, 10)} onInput={(e) => { const d = (e.target as HTMLInputElement).value; upd({ endAt: d ? joinDT(d, (b.endAt ?? '').slice(11)) : null }); }} /></label>
+        <label>終了時刻（空=23:59まで）<input type="time" disabled={!b.endAt} value={(b.endAt ?? '').slice(11)} onInput={(e) => upd({ endAt: joinDT(b.endAt.slice(0, 10), (e.target as HTMLInputElement).value) })} /></label>
+        <label>1人あたりの回数上限（空=無制限）<input type="number" min={1} value={b.limit ?? ''} onInput={(e) => { const v = Number((e.target as HTMLInputElement).value); upd({ limit: v > 0 ? Math.floor(v) : undefined }); }} /></label>
+        <label class="full">説明（ガチャ画面に表示）<textarea rows={2} maxLength={500} value={b.description ?? ''} onInput={(e) => upd({ description: (e.target as HTMLTextAreaElement).value || undefined })} /></label>
         <label class="chk"><input type="checkbox" checked={b.visible !== false} onChange={(e) => upd({ visible: (e.target as HTMLInputElement).checked })} />公開</label>
         <label class="chk"><input type="checkbox" checked={b.freeDaily} onChange={(e) => upd({ freeDaily: (e.target as HTMLInputElement).checked })} />全員に毎日1回無料</label>
         <label>単発価格(CC)<input type="number" value={b.costSingle} onInput={(e) => upd({ costSingle: Number((e.target as HTMLInputElement).value) })} /></label>
@@ -335,9 +374,14 @@ function Gacha() {
       {b && <>
         <RateEditor label="通常枠の排出率" rates={b.rates} onChange={(r) => upd({ rates: r })} />
         <RateEditor label="10連最終枠（確定枠）" rates={b.guaranteedRates} onChange={(r) => upd({ guaranteedRates: r })} />
+        <div class="cs-slots">
+          <AssetSlot label="バナー画像" kind="background" value={b.image ?? null} onChange={(v) => upd({ image: v })} />
+          <AssetSlot label="ロゴ（設定時は名前の代わりに表示）" kind="logo" value={b.logo ?? null} onChange={(v) => upd({ logo: v })} />
+        </div>
         <h3>排出対象（景品）</h3>
         <label class="chk"><input type="checkbox" checked={!b.items} onChange={(e) => upd({ items: (e.target as HTMLInputElement).checked ? undefined : candidates.map((c) => c[0]) })} />自動（ガチャ入手の公開アイテムすべて）</label>
         {b.items && <div class="adm-pool">{candidates.map(([id, r, l]) => <label><input type="checkbox" checked={b.items.includes(id)} onChange={(e) => upd({ items: (e.target as HTMLInputElement).checked ? [...b.items, id] : b.items.filter((x: string) => x !== id) })} /><span class={`rar ${r}`}>{r}</span>{l}</label>)}</div>}
+        <WeightEditor b={b} candidates={candidates} auto={autoIds} onChange={(w) => upd({ weights: w })} />
         <div class="adm-row"><button class="adm-btn red sm" onClick={() => confirmOp({ title: `「${b.name}」を削除`, danger: true, lines: <p>保存するまで反映されません。抽選履歴は残ります。</p>, run: async () => { setList(list.filter((_, i) => i !== sel)); setSel(0); setDirty(true); } })}>このガチャを削除</button></div>
       </>}
     </Panel>
