@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { acquireVideoSrc, preloadAnimVideos } from './videoCache';
-import { audioCtx, audioReady, loadAudio, schedule, type Cue } from './animAudio';
+import { audioCtx, audioReady, loadAudio, mixdown, schedule, type Cue } from './animAudio';
 
 /**
  * 管理者が作成したアニメーション（D-061）の共通プレイヤー。管理画面のプレビューとゲーム内の両方で使う。
@@ -62,7 +62,7 @@ export function layerState(l: AnimLayer, t: number) {
 /** 再生待ちの判定に使う動画の状態（D-077） */
 export interface VidState { v: HTMLVideoElement; busy: () => boolean }
 /** プレイヤーと動画レイヤーの共有状態 */
-interface Shared { reg: (id: string, s: VidState | null) => void; pres: Map<string, boolean>; wa: boolean }
+interface Shared { reg: (id: string, s: VidState | null) => void; pres: Map<string, boolean>; wa: boolean; own: Set<string> }
 /**
  * 動画素材（D-073）。プレイヤーの時刻 t に合わせて再生位置を同期（一時停止・シーク対応）。
  * D-077: 先読み済みの Blob URL で再生し、映像が用意できるまでは非表示（黒画面を出さない）。出番の1.5秒前に消音で一瞬再生して準備。
@@ -76,11 +76,13 @@ function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boole
   const starting = useRef(false);
   const primed = useRef(false);
   const priming = useRef(false);
+  /** 再生開始直後に一度だけ位置を合わせる（開始の遅れ分） */
+  const fix = useRef(false);
   const [shown, setShown] = useState(false);
   const { l } = p;
   const src = useMemo(() => acquireVideoSrc(l.asset ?? ''), [l.asset]);
   useEffect(() => () => src.release(), [src]);
-  const own = !!p.sh && !p.sh.wa; // 動画自身の音を使う（Web Audio が使えない時）
+  const own = !!p.sh && (!p.sh.wa || p.sh.own.has(l.id)); // 動画自身の音を使う（Web Audio が使えない・この動画の音声を読めなかった時）
   const muted = !own ? true : !p.sound || l.volume === 0;
   const active = !l.hidden && p.t >= l.start && p.t <= l.end;
   useEffect(() => {
@@ -103,27 +105,21 @@ function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boole
       }
       if (priming.current) return;
       if (!v.paused) v.pause();
-      if (v.playbackRate !== 1) v.playbackRate = 1;
       if (active && Math.abs(v.currentTime - target) > 0.05) { try { v.currentTime = target; } catch { /* メタデータ未読込 */ } }
       return;
     }
     if (starting.current || priming.current) return;
     const now = performance.now();
-    const diff = v.currentTime - target;
-    const ad = Math.abs(diff);
+    if (fix.current && !v.paused) { fix.current = false; if (!own && Math.abs(v.currentTime - target) > 0.05 && !(d && !l.loop && local >= d)) { try { v.currentTime = Math.min(target + 0.02, d ?? target + 0.02); lastSeek.current = now; } catch { /* 読込中 */ } } }
+    const ad = Math.abs(v.currentTime - target);
     const drift = d && l.loop ? Math.min(ad, d - ad) : ad; // 繰り返し再生の継ぎ目はずれとみなさない
     const ended = !!d && !l.loop && local >= d;
     if (v.paused) { if (ad > 0.1 && v.readyState >= 1) { try { v.currentTime = target; lastSeek.current = now; } catch { /* 読込中 */ } } }
-    else if (drift > (own ? 1.2 : 0.5) && v.readyState >= 3 && !v.seeking && now - lastSeek.current > 1500) { try { v.currentTime = target; lastSeek.current = now; } catch { /* 読込中 */ } }
-    else if (!ended && drift === ad) {
-      // 小さなずれは再生速度を少しだけ変えて追いつく（シークしないので映像が止まらない）
-      const rate = ad < 0.04 ? 1 : 1 + Math.max(-0.12, Math.min(0.12, -diff * 0.8));
-      if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
-    }
+    else if (drift > (own ? 1.2 : 0.15) && v.readyState >= 3 && !v.seeking && now - lastSeek.current > 1500) { try { v.currentTime = target; lastSeek.current = now; } catch { /* 読込中 */ } }
     if (v.paused && !ended) {
       starting.current = true;
       v.muted = muted;
-      v.play().catch((e) => { if ((e as DOMException)?.name !== 'NotAllowedError') return; v.muted = true; return v.play().catch(() => {}); }).finally(() => { starting.current = false; });
+      v.play().catch((e) => { if ((e as DOMException)?.name !== 'NotAllowedError') return; v.muted = true; return v.play().catch(() => {}); }).finally(() => { starting.current = false; fix.current = true; });
     }
   }, [p.t, p.playing, active]);
   useEffect(() => () => { ref.current?.pause(); p.sh?.reg(l.id, null); p.sh?.pres.set(l.id, false); }, []);
@@ -141,8 +137,7 @@ function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boole
 
 function Layer(p: { l: AnimLayer; t: number; playing?: boolean; sound?: boolean; volume?: number; sh?: Shared; hold?: boolean }) {
   const { l } = p;
-  // 動画は出番の前後だけ置く（iPad のメモリ・デコーダーの負担を減らす）。hold=次の動画が映るまで最後のコマを表示し続ける
-  if (l.type === 'video' && (p.t < l.start - 3000 || p.t > l.end + 2500)) return null;
+  // hold=次の動画が映るまで最後のコマを表示し続ける
   const s = layerState(l, p.hold ? l.end : p.t);
   const style: Record<string, string> = {
     left: `${50 + (s?.x ?? l.x)}%`, top: `${50 + (s?.y ?? l.y)}%`,
@@ -208,7 +203,11 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
   const dur = Math.max(1, Math.min(p.anim.dur, p.maxMs ?? Infinity));
   /** Web Audio で鳴らすか（音あり・タップで有効化済み）。使えない時は従来どおり動画・音声要素で鳴らす */
   const wa = !!p.sound && (p.volume ?? 1) > 0 && audioReady();
-  const sh = useMemo<Shared>(() => ({ reg, pres: pres.current, wa }), [wa]);
+  // 音声を読めなかった動画（形式非対応・音声なし）は、その動画自身の音で鳴らす
+  const ownKey = loaded ? p.anim.layers.filter((l) => l.type === 'video' && l.asset && !bufs.current.get(l.asset)).map((l) => l.id).join(',') : '';
+  const sh = useMemo<Shared>(() => ({ reg, pres: pres.current, wa, own: new Set(ownKey ? ownKey.split(',') : []) }), [wa, ownKey]);
+  const vidLayers = p.anim.layers.filter((l) => l.type === 'video' && !l.hidden && l.asset);
+  const info = !p.sound ? '' : !wa ? '音: 動画ごとに再生（画面をタップすると「まとめて再生」に切り替わります）' : `音: まとめて再生${vidLayers.length ? `（動画の音声 ${vidLayers.length - sh.own.size}/${vidLayers.length} 本を1本に結合${sh.own.size ? `・${sh.own.size}本は読めず動画の音で再生` : ''}）` : ''}`;
 
   const cues = (): Cue[] => {
     const out: Cue[] = [];
@@ -217,7 +216,11 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
       if (l.hidden || !l.asset) continue;
       const buf = b(l.asset);
       if (!buf) continue;
-      if (l.type === 'video') out.push({ id: l.id, buf, start: l.start, end: l.end, vol: l.volume, loop: !!l.loop });
+      if (l.type === 'video') {
+        // 動画の音声は動画の長さまで。次の動画（音声あり）が始まったらそちらへ引き継ぐ（重なりで二重に聞こえない）
+        const next = p.anim.layers.filter((o) => o.type === 'video' && !o.hidden && o.asset && o.start > l.start && b(o.asset)).reduce((m, o) => Math.min(m, o.start), Infinity);
+        out.push({ id: l.id, buf, start: l.start, end: Math.min(l.end, next, l.loop ? Infinity : l.start + buf.duration * 1000), vol: l.volume, loop: !!l.loop });
+      }
       if (l.type === 'sound') out.push({ id: l.id, buf, start: l.start, end: l.start + buf.duration * 1000, vol: l.volume, loop: false });
     }
     const bg = b(p.anim.bgm);
@@ -236,7 +239,16 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
     }
   };
   /** 現在時刻から音を予約し、音の時計をタイムラインの基準にする */
-  const startClock = () => { const r = ref.current; r.sched?.stop(); r.sched = null; r.t0 = r.t; if (wa) r.sched = schedule(cues(), r.t, p.volume ?? 1); };
+  const mix = useRef<{ key: string; buf: AudioBuffer | null }>({ key: '', buf: null });
+  const startClock = () => {
+    const r = ref.current; r.sched?.stop(); r.sched = null; r.t0 = r.t;
+    if (!wa) return;
+    // 音は一度だけ1本にまとめ、その1本を動画と並行して流す（D-080）
+    const key = `${akey}|${dur}|${p.anim.bgmVolume}|${p.anim.layers.map((l) => `${l.id}:${l.start}:${l.end}:${l.volume}:${l.hidden ? 1 : 0}:${l.loop ? 1 : 0}`).join(',')}`;
+    if (mix.current.key !== key) mix.current = { key, buf: mixdown(cues(), dur) };
+    const m = mix.current.buf;
+    if (m) r.sched = schedule([{ id: 'mix', buf: m, start: 0, end: dur, vol: 1, loop: false }], r.t, p.volume ?? 1);
+  };
   // シーク
   useEffect(() => {
     if (!p.control?.seek) return;
@@ -253,10 +265,13 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
     if (!playing) { stopAudio(); return; }
     if (r.t >= dur) { r.t = 0; r.played.clear(); }
     r.last = performance.now();
-    startClock();
-    let stalled = false;
+    // 開始時は、映っているべき動画の最初の映像が出るまで（最大3秒）待ってから音と時計を動かす
+    let stalled = true;
+    const begin = performance.now();
     const tick = (now: number) => {
-      const waiting = [...vids.current.values()].some((x) => x.busy() || (x.v.readyState < 3 && !x.v.ended && !x.v.error));
+      if (!r.sched && stalled && wa && now - begin < 3000 && [...vids.current.entries()].some(([id, x]) => !x.v.error && !pres.current.get(id))) { r.last = now; r.raf = requestAnimationFrame(tick); return; }
+      // 音をまとめて流している時は音を止めない（映像が追いつくまで前の動画の最後のコマを表示）。それ以外は映像の準備を待つ
+      const waiting = !r.sched && [...vids.current.values()].some((x) => x.busy() || (x.v.readyState < 3 && !x.v.ended && !x.v.error));
       if (waiting && stall.current < 8000) {
         if (!stalled) { stalled = true; r.sched?.stop(); r.sched = null; }
         stall.current += now - r.last; r.last = now; r.raf = requestAnimationFrame(tick); return;
@@ -265,7 +280,8 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
       if (stalled) { stalled = false; startClock(); }
       const prev = r.t;
       const c = audioCtx();
-      if (r.sched && c && c.state === 'running') r.t = Math.min(dur, r.t0 + Math.max(0, c.currentTime - r.sched.at) * 1000);
+      // 実際に聞こえる位置（出力の遅れを差し引く）を基準にする
+      if (r.sched && c && c.state === 'running') r.t = Math.min(dur, r.t0 + Math.max(0, c.currentTime - r.sched.at - ((c as any).outputLatency ?? 0) - (c.baseLatency ?? 0)) * 1000);
       else { r.t = Math.min(dur, r.t + (now - r.last)); if (r.sched) { r.sched.stop(); r.sched = null; } } // 音が中断された（着信等）時は画面の時計で続行
       r.last = now;
       sounds(prev === 0 ? -1 : prev, r.t);
@@ -288,6 +304,7 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
   const shk = p.anim.shake > 0 && t < Math.min(dur, 600) ? `translate(${Math.sin(t / 17) * p.anim.shake * 0.15}%, ${Math.cos(t / 21) * p.anim.shake * 0.15}%)` : undefined;
   return (
     <div class={`ap-stage ${p.class ?? ''}`} style={{ background: p.anim.bgColor }} role="img" aria-label={p.anim.name}>
+      {p.control && loaded && info && <div class="ap-ainfo">{info}</div>}
       {!loaded && <div class="ap-loading" role="status">読み込み中…{prog && prog.total > 1 ? ` ${Math.floor((prog.done / prog.total) * 100)}%` : ''}</div>}
       <div class="ap-cam" style={{ transform: shk }}>
         {p.anim.bg && <img class="ap-bg" src={assetUrl(p.anim.bg)} alt="" draggable={false} />}
