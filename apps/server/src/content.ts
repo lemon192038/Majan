@@ -36,6 +36,8 @@ export const ASSET_KINDS = ['character', 'background', 'logo', 'effect', 'icon',
 export type AssetKind = typeof ASSET_KINDS[number];
 const IMAGE_MAX = 3 * 1024 * 1024;
 const MEDIA_MAX = 4 * 1024 * 1024;
+/** 動画（ガチャ演出用, D-073） */
+const VIDEO_MAX = 8 * 1024 * 1024;
 const MAX_PX = 4096;
 
 /** 先頭バイトから実際の形式を判定（拡張子・クライアント申告の MIME は信用しない） */
@@ -194,7 +196,8 @@ export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
     const isImg = mime.startsWith('image/');
     const want = kind === 'se' || kind === 'bgm' ? 'audio/' : kind === 'video' ? 'video/' : kind === 'other' ? '' : 'image/';
     if (want && !mime.startsWith(want)) throw err(400, 'bad_type', `この種類（${kind}）には ${want === 'image/' ? '画像' : want === 'audio/' ? '音声' : '動画'} ファイルを指定してください。`);
-    if (bytes.length > (isImg ? IMAGE_MAX : MEDIA_MAX)) throw err(413, 'too_large', `ファイルが大きすぎます（${isImg ? '画像3MB' : '音声・動画4MB'}まで）。`);
+    const isVideo = mime.startsWith('video/');
+    if (bytes.length > (isImg ? IMAGE_MAX : isVideo ? VIDEO_MAX : MEDIA_MAX)) throw err(413, 'too_large', `ファイルが大きすぎます（${isImg ? '画像3MB' : isVideo ? '動画8MB' : '音声4MB'}まで）。`);
     let w: number | null = null; let h: number | null = null;
     if (isImg) {
       const s = imageSize(bytes, mime);
@@ -245,12 +248,22 @@ export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
     await blobs.del(id);
   }
   /** 公開配信（ID は推測不可能な乱数。削除済みは 404） */
-  async function serve(id: string): Promise<Response> {
+  async function serve(id: string, range?: string | null): Promise<Response> {
     if (!/^a_[0-9a-f]{24}$/.test(id)) return new Response('not found', { status: 404 });
     const r = await db.prepare('SELECT mime, sha256 FROM admin_assets WHERE id = ? AND deleted_at IS NULL').get(id) as { mime: string; sha256: string } | undefined;
     const bytes = r ? await blobs.get(id) : null;
     if (!r || !bytes) return new Response('not found', { status: 404 });
-    return new Response(bytes as unknown as BodyInit, { headers: { 'content-type': r.mime, 'cache-control': 'public, max-age=31536000, immutable', etag: `"${r.sha256}"`, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
+    const headers: Record<string, string> = { 'content-type': r.mime, 'cache-control': 'public, max-age=31536000, immutable', etag: `"${r.sha256}"`, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'accept-ranges': 'bytes' };
+    // 部分取得（iPad/iPhone の Safari は動画再生に Range 対応が必須, D-073）
+    const m = range?.match(/^bytes=(\d*)-(\d*)$/);
+    if (range && m && (m[1] || m[2])) {
+      const size = bytes.length;
+      const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+      const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (start >= size || start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes' } });
+      return new Response(bytes.slice(start, end + 1) as unknown as BodyInit, { status: 206, headers: { ...headers, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': String(end - start + 1) } });
+    }
+    return new Response(bytes as unknown as BodyInit, { headers });
   }
 
   // ---- キャラクター ----

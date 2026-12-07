@@ -121,17 +121,18 @@ function AssetDetail(p: { a: any; onClose: () => void; onChanged: () => void }) 
 }
 
 /** 素材選択（一覧から選ぶ／その場でアップロード） */
-function AssetPicker(p: { kind: string; audio?: boolean; onPick: (id: string | null) => void; onClose: () => void }) {
+function AssetPicker(p: { kind: string; audio?: boolean; video?: boolean; onPick: (id: string | null) => void; onClose: () => void }) {
+  const media = p.video ? 'video/' : p.audio ? 'audio/' : 'image/';
   const [items, setItems] = useState<any[] | null>(null);
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
-  const load = () => void A(`/api/admin/assets?kind=${all ? '' : p.kind}`).then((r) => r && setItems(r.items.filter((a: any) => (p.audio ? a.mime.startsWith('audio/') : a.mime.startsWith('image/')))));
+  const load = () => void A(`/api/admin/assets?kind=${all ? '' : p.kind}`).then((r) => r && setItems(r.items.filter((a: any) => a.mime.startsWith(media))));
   useEffect(load, [all]);
   return (
     <div class="adm-modal" onClick={p.onClose}><div class="adm-dialog cs-wide" onClick={(e) => e.stopPropagation()}>
       <h3>素材を選択（{KIND_JA[p.kind]}）</h3>
       <div class="adm-row">
-        <label class="cs-drop">{busy ? 'アップロード中…' : '新しくアップロード'}<input type="file" accept={p.audio ? 'audio/*' : 'image/png,image/jpeg,image/webp'} disabled={busy} onChange={async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; setBusy(true); const a = await uploadAsset(f, p.kind); setBusy(false); if (a) { p.onPick(a.id); p.onClose(); } }} /></label>
+        <label class="cs-drop">{busy ? 'アップロード中…' : '新しくアップロード'}<input type="file" accept={p.video ? 'video/mp4,video/webm' : p.audio ? 'audio/*' : 'image/png,image/jpeg,image/webp'} disabled={busy} onChange={async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; setBusy(true); const a = await uploadAsset(f, p.kind); setBusy(false); if (a) { p.onPick(a.id); p.onClose(); } }} /></label>
         <label class="adm-chk"><input type="checkbox" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} />すべての種類を表示</label>
         <button class="adm-btn sm" onClick={() => { p.onPick(null); p.onClose(); }}>未設定にする</button>
       </div>
@@ -142,16 +143,16 @@ function AssetPicker(p: { kind: string; audio?: boolean; onPick: (id: string | n
   );
 }
 
-export function AssetSlot(p: { label: string; kind: string; value: string | null; audio?: boolean; onChange: (id: string | null) => void }) {
+export function AssetSlot(p: { label: string; kind: string; value: string | null; audio?: boolean; video?: boolean; onChange: (id: string | null) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div class="cs-slot">
       <span>{p.label}</span>
       <button class="cs-slot-btn" onClick={() => setOpen(true)} aria-label={`${p.label}を選択`}>
-        {p.value ? (p.audio ? <span>🔊 設定済み</span> : <img src={assetSrc(p.value)} alt="" />) : <span class="adm-muted">＋ 選択</span>}
+        {p.value ? (p.audio ? <span>🔊 設定済み</span> : p.video ? <video src={assetSrc(p.value)} muted playsInline preload="metadata" /> : <img src={assetSrc(p.value)} alt="" />) : <span class="adm-muted">＋ 選択</span>}
       </button>
       {p.value && p.audio && <audio controls src={assetSrc(p.value)} />}
-      {open && <AssetPicker kind={p.kind} audio={p.audio} onPick={p.onChange} onClose={() => setOpen(false)} />}
+      {open && <AssetPicker kind={p.kind} audio={p.audio} video={p.video} onPick={p.onChange} onClose={() => setOpen(false)} />}
     </div>
   );
 }

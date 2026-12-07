@@ -355,3 +355,39 @@ describe('麻雀演出のアイテム化（D-070）', () => {
     await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: original, reason: 'テスト後の復元' } });
   });
 });
+
+describe('アニメーションの動画枠（D-073）', () => {
+  it('動画をアップロードでき、部分取得（Range）に対応。動画レイヤーはガチャ演出のみ', async () => {
+    const sup = await user('video_boss');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(sup.account.id);
+    const mp4 = Buffer.alloc(1000); mp4.writeUInt32BE(24, 0); mp4.write('ftypisom', 4, 'latin1'); for (let i = 24; i < 1000; i++) mp4[i] = i % 251;
+    const up = await api('/api/admin/assets', { token: sup.token, body: { kind: 'video', name: '登場ムービー', data: mp4.toString('base64') } });
+    expect(up.status).toBe(200);
+    expect(up.data).toMatchObject({ mime: 'video/mp4', size: 1000 });
+    const vid = up.data.id;
+    // 画像の種類に動画は不可
+    expect((await api('/api/admin/assets', { token: sup.token, body: { kind: 'character', name: 'x', data: mp4.toString('base64') } })).status).toBe(400);
+    // Range（iPad Safari の動画再生に必須）
+    const full = await fetch(`${base}/api/assets/${vid}`);
+    expect(full.headers.get('accept-ranges')).toBe('bytes');
+    const part = await fetch(`${base}/api/assets/${vid}`, { headers: { range: 'bytes=0-1' } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe('bytes 0-1/1000');
+    expect([...new Uint8Array(await part.arrayBuffer())]).toEqual([0, 0]);
+    const tail = await fetch(`${base}/api/assets/${vid}`, { headers: { range: 'bytes=990-' } });
+    expect(tail.status).toBe(206);
+    expect((await tail.arrayBuffer()).byteLength).toBe(10);
+    expect((await fetch(`${base}/api/assets/${vid}`, { headers: { range: 'bytes=5000-' } })).status).toBe(416);
+    // 動画レイヤー
+    const layer = { type: 'video', asset: vid, start: 0, end: 2000, w: 100, loop: true, volume: 0.5 };
+    const g = await api('/api/admin/animations', { token: sup.token, body: { name: '動画ガチャ演出', kind: 'gacha', dur: 2000, layers: [layer] } });
+    expect(g.status).toBe(200);
+    expect(g.data.layers[0]).toMatchObject({ type: 'video', asset: vid, loop: true, volume: 0.5 });
+    expect((await api(`/api/admin/animations/${g.data.id}/status`, { token: sup.token, body: { status: 'published' } })).status).toBe(200);
+    // 麻雀演出には使えない／動画以外の素材は不可／動画未選択は不可
+    expect((await api('/api/admin/animations', { token: sup.token, body: { name: 'NG', kind: 'mahjong', item: { category: 'pon', rarity: 'N' }, dur: 2000, layers: [layer] } })).status).toBe(400);
+    const img = (await api('/api/admin/assets', { token: sup.token, body: { kind: 'logo', name: 'img', data: PNG } })).data.id;
+    expect((await api('/api/admin/animations', { token: sup.token, body: { name: 'NG', kind: 'gacha', dur: 2000, layers: [{ ...layer, asset: img }] } })).status).toBe(400);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { name: 'NG', kind: 'gacha', dur: 2000, layers: [{ ...layer, asset: null }] } })).status).toBe(400);
+  });
+});

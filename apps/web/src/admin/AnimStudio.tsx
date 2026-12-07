@@ -10,7 +10,7 @@ import { SNAP, dragClip, snapMs } from '../anim/timeline';
  * 入力値の検証・素材の存在確認・権限確認はすべてサーバーで行う。
  */
 const STATUS_JA: Record<string, string> = { draft: '下書き', published: '公開中', hidden: '非公開' };
-const TYPE_JA: Record<string, string> = { image: '🖼 画像', text: '🔤 文字', effect: '✨ エフェクト', sound: '🔊 効果音' };
+const TYPE_JA: Record<string, string> = { image: '🖼 画像', text: '🔤 文字', effect: '✨ エフェクト', sound: '🔊 効果音', video: '🎞 動画' };
 const EFFECT_JA: [string, string][] = [['flash', '閃光'], ['rays', '放射光'], ['rings', '波紋'], ['sparkle', 'きらめき'], ['darken', '暗転'], ['vignette', '周辺減光'], ['speedlines', '集中線']];
 const MOVE_JA: [string, string][] = [['none', 'なし'], ['left', '左から入る'], ['right', '右から入る'], ['up', '下から上へ'], ['down', '上から下へ'], ['zoomIn', 'ズームイン'], ['zoomOut', 'ズームアウト'], ['custom', '指定量だけ移動']];
 const EASE_JA: [string, string][] = [['easeOut', 'だんだん遅く'], ['easeIn', 'だんだん速く'], ['easeInOut', 'ゆっくり→速く→ゆっくり'], ['linear', '一定'], ['back', '少し行き過ぎて戻る'], ['bounce', '弾む']];
@@ -233,7 +233,7 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
     <div class="adm-modal"><div class="adm-dialog cs-wide an-editor">
       <h3>{p.a.id ? `アニメーション編集（ID: ${p.a.id}）` : '新規アニメーション'}</h3>
       <div class="an-kindsel">
-        <label>種類（用途）<select value={a.kind} onChange={(e) => { const k = (e.target as HTMLSelectElement).value; edit({ ...a, kind: k, item: k === 'mahjong' ? { ...ITEM0(), ...a.item } : null }); }}>
+        <label>種類（用途）<select value={a.kind} onChange={(e) => { const k = (e.target as HTMLSelectElement).value; if (k === 'mahjong' && a.layers.some((l: AnimLayer) => l.type === 'video')) { (e.target as HTMLSelectElement).value = a.kind; showToast('動画素材があるため麻雀演出にはできません（動画はガチャ演出のみ）'); return; } edit({ ...a, kind: k, item: k === 'mahjong' ? { ...ITEM0(), ...a.item } : null }); }}>
           <option value="gacha">{KIND_JA.gacha}（ガチャ開始・キャラ登場・結果前）</option><option value="mahjong">{KIND_JA.mahjong}（演出アイテム：ガチャ等で入手し装備）</option></select></label>
         {a.kind === 'mahjong' && <>
           <label>所属<select value={a.item.category} onChange={(e) => item('category', (e.target as HTMLSelectElement).value)}><option value="">選択してください</option>{ITEM_CAT_JA.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
@@ -249,6 +249,7 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
             <button class="adm-btn sm" onClick={() => add(newLayer('text', a.dur))}>＋文字</button>
             <button class="adm-btn sm" onClick={() => add(newLayer('effect', a.dur))}>＋エフェクト</button>
             <button class="adm-btn sm" onClick={() => add(newLayer('sound', a.dur, { end: 0 }))}>＋効果音</button>
+            {a.kind === 'gacha' ? <button class="adm-btn sm" onClick={() => add(newLayer('video', a.dur, { w: 100, fadeIn: 0, fadeOut: 0 }))}>＋動画</button> : <span class="adm-muted" title="動画はガチャ演出のみ">（動画はガチャ演出のみ）</span>}
           </div>
           <div class="adm-row">
             <span class="adm-muted">基本画像から配置:</span>
@@ -269,6 +270,11 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
                 {layer.type === 'effect' && <label>エフェクト<select value={layer.effect ?? 'flash'} onChange={(e) => setL('effect', (e.target as HTMLSelectElement).value)}>{EFFECT_JA.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>}
                 {(layer.type === 'text' || layer.type === 'effect') && <label>色<input type="color" value={layer.color} onInput={(e) => setL('color', (e.target as HTMLInputElement).value)} /></label>}
               </div>
+              {layer.type === 'video' && <div class="cs-slots"><AssetSlot label="動画（MP4推奨・8MBまで）" kind="video" video value={layer.asset} onChange={(v) => setL('asset', v)} /></div>}
+              {layer.type === 'video' && <div class="adm-form">
+                <Num label="動画の音量" unit="0〜1（0=無音）" v={layer.volume} min={0} max={1} step={0.05} on={(n) => setL('volume', n)} />
+                <label class="adm-chk"><input type="checkbox" checked={!!layer.loop} onChange={(e) => setL('loop', (e.target as HTMLInputElement).checked)} />動画が短い場合は繰り返す</label>
+              </div>}
               {(layer.type === 'image' || layer.type === 'sound') && <div class="cs-slots"><AssetSlot label={layer.type === 'image' ? '画像' : '効果音'} kind={layer.type === 'image' ? 'effect' : 'se'} audio={layer.type === 'sound'} value={layer.asset} onChange={(v) => setL('asset', v)} /></div>}
               <h4>タイミング</h4>
               <div class="adm-form">

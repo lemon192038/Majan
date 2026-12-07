@@ -14,7 +14,7 @@ import { LEARN_REWARD_CC, LESSONS, LESSON_IDS, PARTS, publicLessons, validateLes
 import { MatchManager } from './match/manager.js';
 import { ApiError, MSG, RateLimiter, err } from './util.js';
 
-type Ctx = { body: Record<string, unknown>; query: URLSearchParams; params: string[]; token: string | null; me: acc.Account | null };
+type Ctx = { body: Record<string, unknown>; query: URLSearchParams; params: string[]; token: string | null; me: acc.Account | null; range?: string | null };
 type Handler = (c: Ctx) => unknown;
 
 export interface CoreOptions {
@@ -100,7 +100,7 @@ export function createCore(opts: CoreOptions) {
 
   // ---- カタログ ----
   // 管理者が登録した素材の配信（画像・音声など）
-  route('GET', '/api/assets/:id', false, async (c) => await content.serve(c.params[0]));
+  route('GET', '/api/assets/:id', false, async (c) => await content.serve(c.params[0], c.range));
 
   route('GET', '/api/catalog', false, async () => ({
     characters: CHARACTERS, costumes: COSTUMES, cosmetics: COSMETICS, stamps: STAMPS, phrases: PHRASES,
@@ -286,11 +286,11 @@ export function createCore(opts: CoreOptions) {
       let body: Record<string, unknown> = {};
       if (req.method !== 'GET') {
         const raw = await req.text();
-        if (raw.length > (url.pathname === '/api/admin/assets' ? 6 * 1024 * 1024 : url.pathname.startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024)) throw err(413, 'too_large', MSG.invalid); // 管理API（演出一覧の一括保存）は大きめ
+        if (raw.length > (url.pathname === '/api/admin/assets' ? 12 * 1024 * 1024 : url.pathname.startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024)) throw err(413, 'too_large', MSG.invalid); // 管理API（演出一覧の一括保存）は大きめ
         if (raw) { try { body = JSON.parse(raw); } catch { throw err(400, 'bad_json', MSG.invalid); } }
         if (typeof body !== 'object' || body === null || Array.isArray(body)) body = {};
       }
-      const out = await r.h({ body, query: url.searchParams, params, token, me });
+      const out = await r.h({ body, query: url.searchParams, params, token, me, range: req.headers.get('range') });
       if (out instanceof Response) return out;
       return json(200, out ?? { ok: true });
     } catch (e) {

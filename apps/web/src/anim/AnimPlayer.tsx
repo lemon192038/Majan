@@ -5,10 +5,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
  * 各レイヤーの見た目は時刻 t から純粋関数で計算するため、一時停止・再生位置変更（シーク）にそのまま対応できる。
  */
 export interface AnimLayer {
-  id: string; type: 'image' | 'text' | 'effect' | 'sound'; name: string; asset: string | null; text: string; effect: string | null; color: string;
+  id: string; type: 'image' | 'text' | 'effect' | 'sound' | 'video'; name: string; asset: string | null; text: string; effect: string | null; color: string;
   start: number; end: number; fadeIn: number; fadeOut: number; x: number; y: number; w: number;
   scaleFrom: number; scaleTo: number; rotateFrom: number; rotateTo: number; opacity: number;
   move: string; dx: number; dy: number; ease: string; glow: string | null; glowSize: number; shake: number; volume: number; hidden: boolean;
+  /** 動画のみ（ガチャ演出, D-073） */
+  loop?: boolean;
 }
 export interface AnimDef {
   id?: string; name: string; dur: number; bgColor: string; bg: string | null; bgm: string | null; bgmVolume: number; shake: number; layers: AnimLayer[];
@@ -53,7 +55,31 @@ export function layerState(l: AnimLayer, t: number) {
   return { a: Math.max(0, Math.min(1, a)), x: l.x + ox, y: l.y + oy, scale, rot, p };
 }
 
-function Layer(p: { l: AnimLayer; t: number }) {
+/** 動画素材（D-073）。プレイヤーの時刻 t に合わせて再生位置を同期（一時停止・シーク対応）。iOS は音付き自動再生を拒否する場合があるため、失敗時は消音で再生 */
+function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boolean; volume: number; style: Record<string, string> }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const { l } = p;
+  const active = !l.hidden && p.t >= l.start && p.t <= l.end;
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.volume = Math.max(0, Math.min(1, l.volume * p.volume));
+    const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : null;
+    const local = Math.max(0, (p.t - l.start) / 1000);
+    const target = d ? (l.loop ? local % d : Math.min(local, d)) : local;
+    if (!active || !p.playing) {
+      if (!v.paused) v.pause();
+      if (active && Math.abs(v.currentTime - target) > 0.05) { try { v.currentTime = target; } catch { /* メタデータ未読込 */ } }
+      return;
+    }
+    if (Math.abs(v.currentTime - target) > 0.35) { try { v.currentTime = target; } catch { /* 読込中 */ } }
+    if (v.paused && !(d && !l.loop && local >= d)) v.play().catch(() => { v.muted = true; void v.play().catch(() => {}); });
+  }, [p.t, p.playing, active]);
+  useEffect(() => () => ref.current?.pause(), []);
+  return <video ref={ref} class="ap-layer ap-img ap-video" src={assetUrl(l.asset)} muted={!p.sound || l.volume === 0} playsInline preload="auto" loop={!!l.loop} disablePictureInPicture style={{ ...p.style, width: `${l.w}%` }} />;
+}
+
+function Layer(p: { l: AnimLayer; t: number; playing?: boolean; sound?: boolean; volume?: number }) {
   const { l } = p;
   const s = layerState(l, p.t);
   const style: Record<string, string> = {
@@ -62,6 +88,7 @@ function Layer(p: { l: AnimLayer; t: number }) {
     transform: `translate(-50%, -50%) scale(${s?.scale ?? 1}) rotate(${s?.rot ?? 0}deg)`,
   };
   if (l.glow) style.filter = `drop-shadow(0 0 ${l.glowSize}px ${l.glow}) drop-shadow(0 0 ${Math.round(l.glowSize / 2)}px ${l.glow})`;
+  if (l.type === 'video') return <VideoLayer l={l} t={p.t} playing={p.playing ?? true} sound={!!p.sound} volume={p.volume ?? 1} style={style} />;
   if (l.type === 'image') return <img class="ap-layer ap-img" src={assetUrl(l.asset)} alt="" draggable={false} style={{ ...style, width: `${l.w}%` }} />;
   if (l.type === 'text') return <div class="ap-layer ap-text" style={{ ...style, color: l.color, fontSize: `${l.w / 5}cqw` }}>{l.text}</div>;
   if (l.type === 'effect') return <div class={`ap-layer ap-fx fx-${l.effect}`} style={{ ...style, left: '50%', top: '50%', width: '100%', height: '100%', '--c': l.color, '--p': String(s?.p ?? 0) } as any} />;
@@ -126,7 +153,7 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
     <div class={`ap-stage ${p.class ?? ''}`} style={{ background: p.anim.bgColor }} role="img" aria-label={p.anim.name}>
       <div class="ap-cam" style={{ transform: sh }}>
         {p.anim.bg && <img class="ap-bg" src={assetUrl(p.anim.bg)} alt="" draggable={false} />}
-        {p.anim.layers.map((l) => <Layer key={l.id} l={l} t={t} />)}
+        {p.anim.layers.map((l) => <Layer key={l.id} l={l} t={t} playing={playing} sound={p.sound} volume={p.volume} />)}
       </div>
     </div>
   );

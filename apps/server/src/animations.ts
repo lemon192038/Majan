@@ -12,7 +12,8 @@ import { RARITIES, type Rarity } from './config/catalog.js';
 
 export const ANIM_ACTIONS = ['pon', 'chi', 'kan', 'riichi', 'tsumo', 'ron', 'special'] as const;
 export type AnimAction = typeof ANIM_ACTIONS[number];
-export const LAYER_TYPES = ['image', 'text', 'effect', 'sound'] as const;
+/** video はガチャ演出のみ（D-073） */
+export const LAYER_TYPES = ['image', 'text', 'effect', 'sound', 'video'] as const;
 export const EFFECTS = ['flash', 'rays', 'rings', 'sparkle', 'darken', 'vignette', 'speedlines'] as const;
 export const MOVES = ['none', 'left', 'right', 'up', 'down', 'zoomIn', 'zoomOut', 'custom'] as const;
 export const EASES = ['linear', 'easeOut', 'easeIn', 'easeInOut', 'back', 'bounce'] as const;
@@ -27,6 +28,8 @@ export interface AnimLayer {
   scaleFrom: number; scaleTo: number; rotateFrom: number; rotateTo: number; opacity: number;
   move: typeof MOVES[number]; dx: number; dy: number; ease: typeof EASES[number];
   glow: string | null; glowSize: number; shake: number; volume: number; hidden: boolean;
+  /** 動画のみ: 表示時間が動画より長い場合に繰り返す */
+  loop?: boolean;
 }
 export const ANIM_KINDS = ['gacha', 'mahjong'] as const;
 export type AnimKind = typeof ANIM_KINDS[number];
@@ -89,11 +92,11 @@ export function createAnimations(db: DB, content: Content) {
   };
   const color = (v: unknown, d: string, name: string) => { if (v === undefined || v === null || v === '') return d; if (typeof v !== 'string' || !HEX.test(v)) throw err(400, 'invalid', `${name}の色が不正です。`); return v; };
   const pick = <T extends string>(v: unknown, list: readonly T[], d: T, name: string): T => { if (v === undefined || v === null || v === '') return d; if (!list.includes(v as T)) throw err(400, 'invalid', `${name}が不正です。`); return v as T; };
-  async function asset(v: unknown, name: string, kind: 'image' | 'audio'): Promise<string | null> {
+  async function asset(v: unknown, name: string, kind: 'image' | 'audio' | 'video'): Promise<string | null> {
     if (v === undefined || v === null || v === '') return null;
     if (typeof v !== 'string' || !ASSET.test(v)) throw err(400, 'invalid', `${name}の素材が不正です。`);
     const a = await content.getAsset(v);
-    if (!a.mime.startsWith(kind === 'image' ? 'image/' : 'audio/')) throw err(400, 'invalid', `${name}には${kind === 'image' ? '画像' : '音声'}素材を指定してください。`);
+    if (!a.mime.startsWith(`${kind}/`)) throw err(400, 'invalid', `${name}には${kind === 'image' ? '画像' : kind === 'audio' ? '音声' : '動画'}素材を指定してください。`);
     return v;
   }
 
@@ -118,7 +121,7 @@ export function createAnimations(db: DB, content: Content) {
       if (type !== 'sound' && fadeIn + fadeOut > end - start) throw err(400, 'invalid', `${n}: フェードイン＋フェードアウトが表示時間を超えています。`);
       const layer: AnimLayer = {
         id, type, name: str(l.name, `${n}の名前`, 30) || n,
-        asset: type === 'image' ? await asset(l.asset, n, 'image') : type === 'sound' ? await asset(l.asset, n, 'audio') : null,
+        asset: type === 'image' ? await asset(l.asset, n, 'image') : type === 'sound' ? await asset(l.asset, n, 'audio') : type === 'video' ? await asset(l.asset, n, 'video') : null,
         text: type === 'text' ? str(l.text, `${n}の文字`, 40, true) : '',
         effect: type === 'effect' ? pick(l.effect, EFFECTS, 'flash', `${n}のエフェクト`) : null,
         color: color(l.color, '#ffffff', n),
@@ -131,7 +134,9 @@ export function createAnimations(db: DB, content: Content) {
         ease: pick(l.ease, EASES, 'easeOut', `${n}の動き方`),
         glow: l.glow ? color(l.glow, '#ffffff', `${n}の発光`) : null, glowSize: num(l.glowSize, 16, 0, 80, `${n}の発光の強さ`),
         shake: num(l.shake, 0, 0, 40, `${n}の揺れ`), volume: num(l.volume, 1, 0, 1, `${n}の音量`), hidden: l.hidden === true,
+        ...(type === 'video' ? { loop: l.loop === true } : {}),
       };
+      if (type === 'video' && !layer.asset) throw err(400, 'invalid', `${n}: 動画を選択してください。`);
       if (type === 'image' && !layer.asset) throw err(400, 'invalid', `${n}: 画像を選択してください。`);
       if (type === 'sound' && !layer.asset) throw err(400, 'invalid', `${n}: 効果音を選択してください。`);
       layers.push(layer);
@@ -140,6 +145,7 @@ export function createAnimations(db: DB, content: Content) {
     const actions = (Array.isArray(a.actions) ? a.actions : []).filter((v): v is AnimAction => ANIM_ACTIONS.includes(v as AnimAction));
     const rarities = (Array.isArray(x.rarities) ? x.rarities : []).filter((v): v is string => typeof v === 'string' && content.rarities().some((r) => r.id === v));
     const kind = pick(x.kind, ANIM_KINDS, (x.auto as any)?.on ? 'mahjong' : 'gacha', '種類');
+    if (kind !== 'gacha' && layers.some((l) => l.type === 'video')) throw err(400, 'invalid', '動画はガチャ演出でのみ使えます。動画の素材を外すか、種類をガチャ演出にしてください。');
     let item: AnimItem | null = null;
     if (kind === 'mahjong') {
       const it = (x.item ?? {}) as Record<string, unknown>;
