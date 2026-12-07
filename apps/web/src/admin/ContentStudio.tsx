@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { showToast } from '../api';
+import { signal } from '@preact/signals';
+import { showToast, token } from '../api';
 import { A, Panel, confirmOp } from './AdminConsole';
 
 /**
@@ -8,7 +9,7 @@ import { A, Panel, confirmOp } from './AdminConsole';
  */
 const KINDS: [string, string][] = [['character', 'キャラクター画像'], ['background', '背景'], ['logo', 'ロゴ'], ['effect', 'エフェクト'], ['icon', 'アイコン'], ['se', '効果音'], ['bgm', 'BGM'], ['video', '動画'], ['other', 'その他']];
 const KIND_JA = Object.fromEntries(KINDS) as Record<string, string>;
-const ACCEPT: Record<string, string> = { se: 'audio/*', bgm: 'audio/*', video: 'video/mp4,video/webm', other: 'image/*,audio/*,video/*' };
+const ACCEPT: Record<string, string> = { se: 'audio/*', bgm: 'audio/*', video: 'video/mp4,video/webm,video/quicktime', other: 'image/*,audio/*,video/*' };
 const isAudio = (k: string) => k === 'se' || k === 'bgm';
 const kb = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.ceil(n / 1024)}KB`);
 const STATUS_JA: Record<string, string> = { draft: '下書き', published: '公開中', hidden: '非公開' };
@@ -36,9 +37,54 @@ async function optimizeImage(file: File): Promise<Blob> {
   if (webp && webp.type === 'image/webp') return webp;
   return (file.type === 'image/jpeg' ? await enc('image/jpeg', 0.9) : await enc('image/png')) ?? file;
 }
+/** 大容量動画アップロードの可否と上限（GET /api/admin/assets が返す。R2 未設定なら null, D-074） */
+let largeUpload: { max: number; partSize: number } | null = null;
+export const noteStorage = (r: any) => { largeUpload = r?.largeUpload ?? null; };
+/** アップロード進捗（%）。null=アップロードしていない */
+export const upProgress = signal<{ name: string; pct: number } | null>(null);
+const SMALL_VIDEO = 8 * 1048576;
+// MOV(iPad) も中身は ISO BMFF なので MP4 として扱う（サーバーで先頭バイトを再判定）
+const videoMime = (f: File) => (f.type === 'video/webm' || /\.webm$/i.test(f.name) ? 'video/webm' : 'video/mp4');
+const gb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1)}GB` : `${Math.round(n / 1048576)}MB`);
+
+/** 大容量動画: 25MB ごとに分割して送信（各分割は3回まで再試行）。失敗・中断時はサーバー側のアップロードを破棄 */
+async function uploadLarge(file: File, name: string, tags: string): Promise<any | null> {
+  if (!largeUpload) { showToast(`「${file.name}」は大きすぎます。大容量動画（最大30GB）にはファイル保存先（R2）の設定が必要です。現在は動画8MBまでです`); return null; }
+  if (file.size > largeUpload.max) { showToast(`「${file.name}」は大きすぎます（動画は${gb(largeUpload.max)}まで）`); return null; }
+  const s = await A('/api/admin/assets/uploads', { kind: 'video', name, tags, mime: videoMime(file), size: file.size });
+  if (!s) return null;
+  const parts: { n: number; etag: string }[] = [];
+  const put = async (n: number, b: Blob) => {
+    const r = await fetch(`/api/admin/assets/uploads/${s.id}/parts/${n}`, { method: 'PUT', headers: { authorization: `Bearer ${token.value}`, 'content-type': 'application/octet-stream' }, body: b });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error(j?.error?.message ?? `HTTP ${r.status}`), { fatal: r.status >= 400 && r.status < 500 && r.status !== 429 });
+    return j as { n: number; etag: string };
+  };
+  try {
+    upProgress.value = { name: file.name, pct: 0 };
+    for (let n = 1; n <= s.parts; n++) {
+      const b = file.slice((n - 1) * s.partSize, Math.min(file.size, n * s.partSize));
+      let last: any = null;
+      for (let k = 0; k < 3; k++) {
+        try { parts.push(await put(n, b)); last = null; break; } catch (e) { last = e; if ((e as any).fatal) break; await new Promise((r) => setTimeout(r, 1500 * (k + 1))); }
+      }
+      if (last) throw last;
+      upProgress.value = { name: file.name, pct: Math.floor((n / s.parts) * 100) };
+    }
+    return await A(`/api/admin/assets/uploads/${s.id}/complete`, { parts });
+  } catch (e) {
+    void A(`/api/admin/assets/uploads/${s.id}`, undefined, 'DELETE');
+    showToast(`「${file.name}」のアップロードに失敗しました（${(e as Error).message}）。通信の安定した環境で、画面を閉じずに再度お試しください`);
+    return null;
+  } finally { upProgress.value = null; }
+}
+export const progressText = (busy: boolean, idle: string) => (upProgress.value ? `アップロード中… ${upProgress.value.pct}%（${upProgress.value.name}）` : busy ? 'アップロード中…' : idle);
+
 export async function uploadAsset(file: File, kind: string, name?: string, tags = ''): Promise<any | null> {
+  const nm = (name || file.name.replace(/\.[^.]+$/, '')).slice(0, 60);
+  if (kind === 'video' && file.size > SMALL_VIDEO) return uploadLarge(file, nm, tags);
   const blob = kind === 'se' || kind === 'bgm' || kind === 'video' ? file : await optimizeImage(file);
-  if (blob.size > (blob.type.startsWith('image/') ? 3 : 4) * 1048576) { showToast(`「${file.name}」は大きすぎます（画像3MB・音声/動画4MBまで）`); return null; }
+  if (blob.size > (blob.type.startsWith('image/') ? 3 : kind === 'video' ? 8 : 4) * 1048576) { showToast(`「${file.name}」は大きすぎます（画像3MB・音声4MB・動画は${largeUpload ? gb(largeUpload.max) : '8MB'}まで。大きな動画は素材の種類を「動画」にしてください）`); return null; }
   return A('/api/admin/assets', { kind, name: (name || file.name.replace(/\.[^.]+$/, '')).slice(0, 60), tags, data: await readDataUrl(blob) });
 }
 
@@ -57,7 +103,7 @@ export function AssetsAdmin() {
   const [upKind, setUpKind] = useState('character'); const [tags, setTags] = useState('');
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<any | null>(null);
-  const load = () => void A(`/api/admin/assets?q=${encodeURIComponent(q)}&kind=${kind}`).then((r) => { if (r) { setItems(r.items); setStorage(r.storage); } });
+  const load = () => void A(`/api/admin/assets?q=${encodeURIComponent(q)}&kind=${kind}`).then((r) => { if (r) { noteStorage(r); setItems(r.items); setStorage(r.storage); } });
   useEffect(load, [kind]);
   const onFiles = async (fs: FileList | null) => {
     if (!fs?.length) return;
@@ -74,11 +120,11 @@ export function AssetsAdmin() {
         <div class="adm-form">
           <label>種類<select value={upKind} onChange={(e) => setUpKind((e.target as HTMLSelectElement).value)}>{KINDS.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
           <label>タグ（カンマ区切り）<input value={tags} onInput={(e) => setTags((e.target as HTMLInputElement).value)} placeholder="例: 春イベント, ロゴ" /></label>
-          <label class="cs-drop full">{busy ? 'アップロード中…' : 'ファイルを選択（複数可）。画像は2048px・WEBPへ自動で最適化します'}
+          <label class="cs-drop full">{progressText(busy, `ファイルを選択（複数可）。画像は2048px・WEBPへ自動で最適化します。動画は${largeUpload ? `${gb(largeUpload.max)}まで（大きい動画は分割して送信）` : '8MBまで'}`)}
             <input type="file" multiple accept={ACCEPT[upKind] ?? 'image/png,image/jpeg,image/webp'} disabled={busy} onChange={(e) => { const t = e.target as HTMLInputElement; void onFiles(t.files).then(() => { t.value = ''; }); }} />
           </label>
         </div>
-        <p class="adm-muted">対応形式: 画像 PNG/JPEG/WEBP（3MB・4096px以内）、音声 MP3/OGG/WAV/M4A、動画 MP4/WEBM（4MB以内）。SVG・HTMLは安全のため受け付けません。</p>
+        <p class="adm-muted">対応形式: 画像 PNG/JPEG/WEBP（3MB・4096px以内）、音声 MP3/OGG/WAV/M4A（4MB以内）、動画 MP4/WEBM/MOV（{largeUpload ? `${gb(largeUpload.max)}以内・ガチャ演出のみ` : "8MB以内。30GBまでにはR2の設定が必要"}）。SVG・HTMLは安全のため受け付けません。</p>
       </Panel>
       <Panel title={`素材一覧（${items?.length ?? 0}件）`} right={<div class="adm-row">
         <select value={kind} onChange={(e) => setKind((e.target as HTMLSelectElement).value)}><option value="">すべて</option>{KINDS.map(([k, l]) => <option value={k}>{l}</option>)}</select>
@@ -126,13 +172,13 @@ function AssetPicker(p: { kind: string; audio?: boolean; video?: boolean; onPick
   const [items, setItems] = useState<any[] | null>(null);
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
-  const load = () => void A(`/api/admin/assets?kind=${all ? '' : p.kind}`).then((r) => r && setItems(r.items.filter((a: any) => a.mime.startsWith(media))));
+  const load = () => void A(`/api/admin/assets?kind=${all ? '' : p.kind}`).then((r) => r && (noteStorage(r), setItems(r.items.filter((a: any) => a.mime.startsWith(media)))));
   useEffect(load, [all]);
   return (
     <div class="adm-modal" onClick={p.onClose}><div class="adm-dialog cs-wide" onClick={(e) => e.stopPropagation()}>
       <h3>素材を選択（{KIND_JA[p.kind]}）</h3>
       <div class="adm-row">
-        <label class="cs-drop">{busy ? 'アップロード中…' : '新しくアップロード'}<input type="file" accept={p.video ? 'video/mp4,video/webm' : p.audio ? 'audio/*' : 'image/png,image/jpeg,image/webp'} disabled={busy} onChange={async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; setBusy(true); const a = await uploadAsset(f, p.kind); setBusy(false); if (a) { p.onPick(a.id); p.onClose(); } }} /></label>
+        <label class="cs-drop">{progressText(busy, p.video ? `新しくアップロード（動画${largeUpload ? gb(largeUpload.max) : '8MB'}まで）` : '新しくアップロード')}<input type="file" accept={p.video ? 'video/mp4,video/webm,video/quicktime' : p.audio ? 'audio/*' : 'image/png,image/jpeg,image/webp'} disabled={busy} onChange={async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; setBusy(true); const a = await uploadAsset(f, p.kind); setBusy(false); if (a) { p.onPick(a.id); p.onClose(); } }} /></label>
         <label class="adm-chk"><input type="checkbox" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} />すべての種類を表示</label>
         <button class="adm-btn sm" onClick={() => { p.onPick(null); p.onClose(); }}>未設定にする</button>
       </div>

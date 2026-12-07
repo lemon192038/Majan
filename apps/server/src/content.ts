@@ -15,6 +15,36 @@ export interface BlobStore {
   put(key: string, bytes: Uint8Array, mime: string): Promise<void>;
   get(key: string): Promise<Uint8Array | null>;
   del(key: string): Promise<void>;
+  /** 大容量の分割アップロード（R2 のみ, D-074）。未対応のストレージでは undefined */
+  multipart?: {
+    create(key: string, mime: string): Promise<string>;
+    part(key: string, uploadId: string, n: number, bytes: Uint8Array): Promise<string>;
+    complete(key: string, uploadId: string, parts: { n: number; etag: string }[]): Promise<{ size: number; etag: string }>;
+    abort(key: string, uploadId: string): Promise<void>;
+    /** 先頭 n バイト（形式判定用） */
+    head(key: string, n: number): Promise<Uint8Array | null>;
+  };
+}
+/** テスト・ローカル用: メモリ上に保存（分割アップロードも対応） */
+export function memoryBlobStore(): BlobStore {
+  const m = new Map<string, Uint8Array>();
+  const ups = new Map<string, Map<number, Uint8Array>>();
+  return {
+    kind: 'memory',
+    async put(k, b) { m.set(k, b); }, async get(k) { return m.get(k) ?? null; }, async del(k) { m.delete(k); },
+    multipart: {
+      async create(k) { const id = `u${Math.random().toString(36).slice(2)}`; ups.set(id, new Map()); return id; },
+      async part(_k, u, n, b) { const p = ups.get(u); if (!p) throw new Error('no upload'); p.set(n, b); return `e${n}-${b.length}`; },
+      async complete(k, u, parts) {
+        const p = ups.get(u); if (!p) throw new Error('no upload');
+        const chunks = parts.map((x) => { const c = p.get(x.n); if (!c || x.etag !== `e${x.n}-${c.length}`) throw new Error('bad part'); return c; });
+        const all = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0)); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+        m.set(k, all); ups.delete(u); return { size: all.length, etag: `m${all.length}` };
+      },
+      async abort(_k, u) { ups.delete(u); },
+      async head(k, n) { return m.get(k)?.slice(0, n) ?? null; },
+    },
+  };
 }
 /** 既定: DB の admin_asset_blobs に base64 で保存（R2 未設定時のフォールバック） */
 export function dbBlobStore(db: DB): BlobStore {
@@ -38,6 +68,10 @@ const IMAGE_MAX = 3 * 1024 * 1024;
 const MEDIA_MAX = 4 * 1024 * 1024;
 /** 動画（ガチャ演出用, D-073） */
 const VIDEO_MAX = 8 * 1024 * 1024;
+/** 分割アップロード（R2）の動画上限と1分割の大きさ（D-074）。Cloudflare のリクエスト上限 100MB 未満にする */
+export const LARGE_VIDEO_MAX = 30 * 1024 ** 3;
+export const PART_SIZE = 25 * 1024 ** 2;
+const VIDEO_MIMES = ['video/mp4', 'video/webm'];
 const MAX_PX = 4096;
 
 /** 先頭バイトから実際の形式を判定（拡張子・クライアント申告の MIME は信用しない） */
@@ -139,6 +173,9 @@ export type CatalogChar = Character & { custom?: true; art?: string; face?: stri
 const IMG_KEYS: (keyof CharImages)[] = ['art', 'thumb', 'stand', 'bg', 'voice', 'logo', 'effect'];
 
 export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
+  // 既存の DB 保存素材は R2 導入後も DB から読む（storage 列で振り分け）
+  const dbStore = blobs.kind === 'db' ? blobs : dbBlobStore(db);
+  const storeOf = (storage: string) => (storage === 'db' ? dbStore : blobs);
   const state = { rarities: DEFAULT_RARITIES.map((r) => ({ ...r })), chars: [] as CustomCharRow[], loaded: null as Promise<void> | null };
 
   async function readConfig<T>(key: string): Promise<T | null> {
@@ -244,14 +281,78 @@ export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
     await getAsset(id);
     const u = await usage(id);
     if (u.length) throw err(409, 'in_use', `使用中のため削除できません（${u.map((x) => x.name).join('、')}）。`);
+    const st = (await db.prepare('SELECT storage FROM admin_assets WHERE id = ?').get(id) as { storage: string }).storage;
     await db.prepare('UPDATE admin_assets SET deleted_at = ? WHERE id = ?').run(Date.now(), id);
-    await blobs.del(id);
+    await storeOf(st).del(id);
+  }
+
+  // ---- 大容量動画の分割アップロード（D-074） ----
+  async function startUpload(actor: number, body: Record<string, unknown>) {
+    const mp = blobs.multipart;
+    if (!mp) throw err(400, 'unsupported', `大容量アップロードにはファイル保存先（R2）の設定が必要です。現在は動画${VIDEO_MAX / 1048576}MBまでです。`);
+    if (body.kind !== 'video') throw err(400, 'invalid', '分割アップロードは動画のみです。');
+    const mime = String(body.mime ?? '');
+    if (!VIDEO_MIMES.includes(mime)) throw err(400, 'bad_type', '動画は MP4 / WEBM にしてください。');
+    const size = Number(body.size);
+    if (!Number.isInteger(size) || size < 1) throw err(400, 'invalid', 'ファイルサイズが不正です。');
+    if (size > LARGE_VIDEO_MAX) throw err(413, 'too_large', `動画は${LARGE_VIDEO_MAX / 1024 ** 3}GBまでです。`);
+    const name = txt(body.name, '素材名', 60, true);
+    // 放置された古いアップロード（7日超）を片付ける
+    for (const o of await db.prepare('SELECT id, upload_id FROM admin_asset_uploads WHERE created_at < ?').all(Date.now() - 7 * 86400_000) as { id: string; upload_id: string }[]) {
+      await mp.abort(o.id, o.upload_id).catch(() => {});
+      await db.prepare('DELETE FROM admin_asset_uploads WHERE id = ?').run(o.id);
+    }
+    const id = newId('a_');
+    const uploadId = await mp.create(id, mime);
+    await db.prepare('INSERT INTO admin_asset_uploads (id, upload_id, kind, name, mime, size, part_size, tags, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(id, uploadId, 'video', name, mime, size, PART_SIZE, JSON.stringify(cleanTags(body.tags)), actor, Date.now());
+    return { id, partSize: PART_SIZE, parts: Math.ceil(size / PART_SIZE) };
+  }
+  async function uploadRow(id: string) {
+    if (!/^a_[0-9a-f]{24}$/.test(id)) throw err(404, 'not_found', 'アップロードが見つかりません。');
+    const u = await db.prepare('SELECT * FROM admin_asset_uploads WHERE id = ?').get(id) as any;
+    if (!u) throw err(404, 'not_found', 'アップロードが見つかりません（期限切れの可能性があります）。');
+    return { ...u, size: Number(u.size), part_size: Number(u.part_size) };
+  }
+  async function uploadPart(id: string, n: number, bytes: Uint8Array) {
+    const u = await uploadRow(id);
+    const total = Math.ceil(u.size / u.part_size);
+    if (!Number.isInteger(n) || n < 1 || n > total) throw err(400, 'invalid', '分割番号が不正です。');
+    const want = n < total ? u.part_size : u.size - u.part_size * (total - 1);
+    if (bytes.length !== want) throw err(400, 'invalid', `分割${n}の大きさが不正です（${bytes.length} / ${want}）。`);
+    return { n, etag: await blobs.multipart!.part(id, u.upload_id, n, bytes) };
+  }
+  async function completeUpload(actor: number, id: string, body: Record<string, unknown>) {
+    const u = await uploadRow(id);
+    const mp = blobs.multipart!;
+    const total = Math.ceil(u.size / u.part_size);
+    const parts = (Array.isArray(body.parts) ? body.parts : []).map((p: any) => ({ n: Number(p?.n), etag: String(p?.etag ?? '') })).sort((a, b) => a.n - b.n);
+    if (parts.length !== total || parts.some((p, i) => p.n !== i + 1 || !p.etag || p.etag.length > 1000)) throw err(400, 'invalid', 'アップロードされていない分割があります。');
+    const done = await mp.complete(id, u.upload_id, parts);
+    await db.prepare('DELETE FROM admin_asset_uploads WHERE id = ?').run(id);
+    const head = await mp.head(id, 64);
+    const mime = head ? sniff(head) : null;
+    if (done.size !== u.size || !mime || !mime.startsWith('video/')) {
+      await blobs.del(id).catch(() => {});
+      throw err(400, 'bad_type', done.size !== u.size ? 'ファイルサイズが一致しません。もう一度アップロードしてください。' : '動画ファイル（MP4/WEBM）ではありません。');
+    }
+    const now = Date.now();
+    await db.prepare('INSERT INTO admin_assets (id, kind, name, mime, size, width, height, sha256, tags, storage, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(id, u.kind, u.name, mime, done.size, null, null, `etag:${done.etag}`.slice(0, 120), u.tags, blobs.kind, actor, now, now);
+    return getAsset(id);
+  }
+  async function abortUpload(id: string) {
+    const u = await uploadRow(id);
+    await blobs.multipart?.abort(id, u.upload_id).catch(() => {});
+    await db.prepare('DELETE FROM admin_asset_uploads WHERE id = ?').run(id);
   }
   /** 公開配信（ID は推測不可能な乱数。削除済みは 404） */
   async function serve(id: string, range?: string | null): Promise<Response> {
     if (!/^a_[0-9a-f]{24}$/.test(id)) return new Response('not found', { status: 404 });
-    const r = await db.prepare('SELECT mime, sha256 FROM admin_assets WHERE id = ? AND deleted_at IS NULL').get(id) as { mime: string; sha256: string } | undefined;
-    const bytes = r ? await blobs.get(id) : null;
+    const r = await db.prepare('SELECT mime, sha256, storage, size FROM admin_assets WHERE id = ? AND deleted_at IS NULL').get(id) as { mime: string; sha256: string; storage: string; size: number } | undefined;
+    // 大容量（R2）はエッジの Worker が R2 から直接配信する。ここで全体を読み込まない
+    if (r && Number(r.size) > 64 * 1048576) return new Response('served at edge', { status: 404 });
+    const bytes = r ? await storeOf(r.storage).get(id) : null;
     if (!r || !bytes) return new Response('not found', { status: 404 });
     const headers: Record<string, string> = { 'content-type': r.mime, 'cache-control': 'public, max-age=31536000, immutable', etag: `"${r.sha256}"`, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'accept-ranges': 'bytes' };
     // 部分取得（iPad/iPhone の Safari は動画再生に Range 対応が必須, D-073）
@@ -361,7 +462,7 @@ export function createContent(db: DB, blobs: BlobStore = dbBlobStore(db)) {
   }
 
   return {
-    ensure, blobs, usageHooks,
+    ensure, blobs, usageHooks, startUpload, uploadPart, completeUpload, abortUpload,
     rarities: () => state.rarities, chars: () => state.chars, ownedCount,
     upload, listAssets, getAsset, updateAsset, deleteAsset, usage, serve,
     createChar, updateChar, duplicateChar, setStatus, deleteChar, charOf,

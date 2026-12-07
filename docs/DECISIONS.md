@@ -204,3 +204,10 @@
 - 素材は既存の「動画」種別（MP4/WEBM）。上限は動画のみ 8MB（画像3MB・音声4MBは据え置き）。iPad Safari は H.264 の MP4 を推奨。
 - 素材配信は Range（206 部分取得）に対応（iOS Safari の動画再生に必須）。本番（Cloudflare）は Durable Object の 206 がそのまま届かなかったため、エッジの Worker（`apps/worker/src/index.ts` の `serveAsset`）で全体を取得して切り出す。エッジキャッシュ（caches.default）も併用し Hub/DB の負荷を下げる。
 - 再生はプレイヤーの時刻に同期（一時停止・シーク対応）。iOS が音付き自動再生を拒否した場合は消音で再生を続ける。
+
+## D-074 大容量動画（最大30GB）の分割アップロード
+- 8MB を超える動画は 25MB ごとに分割して送る（Cloudflare の1リクエスト100MB制限・R2 の分割規則（最後以外同サイズ・最大1万分割）に合わせる）。上限 30GiB（1229分割）。
+- 保存先はオブジェクトストレージ R2 必須（DB保存では不可）。Worker に `ASSET_BUCKET` バインディングがある時だけ有効になり、無い時は従来どおり動画8MBまで（画面にも表示）。
+- API（`staff(c,'content')` 必須）: `POST /api/admin/assets/uploads`（開始）→ `PUT …/uploads/:id/parts/:n`（生バイト、サイズ厳密チェック）→ `POST …/:id/complete`（全分割必須・先頭バイトで MP4/WEBM を再判定、不一致は削除して400）／`DELETE …/:id`（中止）。セッションは `admin_asset_uploads`（マイグレーション10・RLS有効）、7日放置分は自動破棄。
+- 画面: 進捗％表示、分割ごとに3回まで再試行、失敗時はサーバー側を中止。iPad の MOV は中身が MP4 形式なら MP4 として登録。
+- 配信: R2 上の素材はエッジ Worker が R2 から直接 Range（206/416）・If-None-Match（304）付きで返す（全体をメモリに載せない）。旧 DB 保存素材は従来経路で配信・削除できる。

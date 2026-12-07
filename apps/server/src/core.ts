@@ -7,14 +7,16 @@ import { FX_DUP_POINTS, FX_EXCHANGE_COST } from './config/actionfx.js';
 import { bannerOpen, banners, ensureLoaded, fxItems, settings } from './config/runtime.js';
 import { ErrorEntry, isStaff, registerAdmin } from './admin.js';
 import { createAnimations } from './animations.js';
-import { createContent, dbBlobStore, type BlobStore } from './content.js';
+import { createContent, dbBlobStore, PART_SIZE, type BlobStore } from './content.js';
 import { CHARACTERS, COSMETICS, COSTUMES, PHRASES, STAMPS, CHARACTER_PRICE, COSTUME_PRICE, EXCHANGE_COST, validateCatalog } from './config/catalog.js';
 import { CURRENT_SEASON, MISSIONS, TIERS } from './config/progression.js';
 import { LEARN_REWARD_CC, LESSONS, LESSON_IDS, PARTS, publicLessons, validateLessons } from './config/learn.js';
 import { MatchManager } from './match/manager.js';
 import { ApiError, MSG, RateLimiter, err } from './util.js';
 
-type Ctx = { body: Record<string, unknown>; query: URLSearchParams; params: string[]; token: string | null; me: acc.Account | null; range?: string | null };
+/** バイナリ本体を受け取る API（大容量動画の分割アップロード, D-074） */
+export const BIN_PATH = /^\/api\/admin\/assets\/uploads\/[^/]+\/parts\/\d+$/;
+type Ctx = { body: Record<string, unknown>; query: URLSearchParams; params: string[]; token: string | null; me: acc.Account | null; range?: string | null; bin?: Uint8Array };
 type Handler = (c: Ctx) => unknown;
 
 export interface CoreOptions {
@@ -284,13 +286,19 @@ export function createCore(opts: CoreOptions) {
       const me = await acc.accountByToken(db, token);
       if (r.auth && !me) throw err(401, 'auth', MSG.auth);
       let body: Record<string, unknown> = {};
-      if (req.method !== 'GET') {
+      let bin: Uint8Array | undefined;
+      if (req.method === 'PUT' && BIN_PATH.test(url.pathname)) {
+        // 分割アップロードの本体（バイナリ）。1分割 = PART_SIZE まで
+        if (Number(req.headers.get('content-length') ?? 0) > PART_SIZE) throw err(413, 'too_large', MSG.invalid);
+        bin = new Uint8Array(await req.arrayBuffer());
+        if (bin.length > PART_SIZE) throw err(413, 'too_large', MSG.invalid);
+      } else if (req.method !== 'GET') {
         const raw = await req.text();
         if (raw.length > (url.pathname === '/api/admin/assets' ? 12 * 1024 * 1024 : url.pathname.startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024)) throw err(413, 'too_large', MSG.invalid); // 管理API（演出一覧の一括保存）は大きめ
         if (raw) { try { body = JSON.parse(raw); } catch { throw err(400, 'bad_json', MSG.invalid); } }
         if (typeof body !== 'object' || body === null || Array.isArray(body)) body = {};
       }
-      const out = await r.h({ body, query: url.searchParams, params, token, me, range: req.headers.get('range') });
+      const out = await r.h({ body, query: url.searchParams, params, token, me, range: req.headers.get('range'), bin });
       if (out instanceof Response) return out;
       return json(200, out ?? { ok: true });
     } catch (e) {

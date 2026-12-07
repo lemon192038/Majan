@@ -370,4 +370,24 @@ BEGIN
 END $$;
 `,
   },
+  {
+    id: 10,
+    name: 'asset_uploads',
+    sql: `
+-- 大容量動画の分割アップロード（D-074）。R2 のマルチパートアップロードの進行状況
+CREATE TABLE IF NOT EXISTS admin_asset_uploads (
+  id TEXT PRIMARY KEY,
+  upload_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size BIGINT NOT NULL,
+  part_size BIGINT NOT NULL,
+  tags TEXT NOT NULL DEFAULT '[]',
+  created_by BIGINT,
+  created_at BIGINT NOT NULL
+);
+ALTER TABLE admin_asset_uploads ENABLE ROW LEVEL SECURITY;
+`,
+  },
 ];

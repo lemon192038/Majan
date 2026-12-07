@@ -25,6 +25,17 @@ function r2Store(bucket: R2Bucket): BlobStore {
     async put(key, bytes, mime) { await bucket.put(`assets/${key}`, bytes, { httpMetadata: { contentType: mime } }); },
     async get(key) { const o = await bucket.get(`assets/${key}`); return o ? new Uint8Array(await o.arrayBuffer()) : null; },
     async del(key) { await bucket.delete(`assets/${key}`); },
+    // 大容量動画の分割アップロード（D-074）。R2 の分割は「最後以外は同じ大きさ」が必須（サーバー側で検証済み）
+    multipart: {
+      async create(key, mime) { return (await bucket.createMultipartUpload(`assets/${key}`, { httpMetadata: { contentType: mime } })).uploadId; },
+      async part(key, uploadId, n, bytes) { return (await bucket.resumeMultipartUpload(`assets/${key}`, uploadId).uploadPart(n, bytes)).etag; },
+      async complete(key, uploadId, parts) {
+        const o = await bucket.resumeMultipartUpload(`assets/${key}`, uploadId).complete(parts.map((p) => ({ partNumber: p.n, etag: p.etag })));
+        return { size: o.size, etag: o.etag };
+      },
+      async abort(key, uploadId) { await bucket.resumeMultipartUpload(`assets/${key}`, uploadId).abort(); },
+      async head(key, n) { const o = await bucket.get(`assets/${key}`, { range: { offset: 0, length: n } }); return o ? new Uint8Array(await o.arrayBuffer()) : null; },
+    },
   };
 }
 
@@ -36,7 +47,11 @@ export default {
       // DB（Supabase ソウル）に近いアジア太平洋に配置。旧 'hub'（米国に作成済み）は使わない
       const stub = env.HUB.get(env.HUB.idFromName('hub-apac'), { locationHint: 'apac' });
       // 素材（画像・動画）の部分取得はエッジ側で切り出す（iPad Safari の動画再生に必須, D-073）。Hub には常に全体を要求
-      if (req.method === 'GET' && url.pathname.startsWith('/api/assets/')) return await serveAsset(req, stub, ctx);
+      if (req.method === 'GET' && url.pathname.startsWith('/api/assets/')) {
+        // R2 にある素材（大容量動画を含む）は Hub を通さず R2 から直接、部分取得で配信（D-074）
+        if (env.ASSET_BUCKET) { const r2 = await serveR2(req, env.ASSET_BUCKET); if (r2) return r2; }
+        return await serveAsset(req, stub, ctx);
+      }
       const r = await stub.fetch(req);
       if (r.webSocket) return r;
       const out = new Response(r.body, r);
@@ -46,6 +61,41 @@ export default {
     return env.ASSETS.fetch(req);
   },
 } satisfies ExportedHandler<Env>;
+
+const ASSET_HEADERS = { 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox", 'accept-ranges': 'bytes' };
+/** R2 の素材を直接配信（Range・条件付き取得に対応）。R2 に無ければ null（DB 保存の旧素材は Hub が配信） */
+async function serveR2(req: Request, bucket: R2Bucket): Promise<Response | null> {
+  const id = new URL(req.url).pathname.split('/').pop() ?? '';
+  if (!/^a_[0-9a-f]{24}$/.test(id)) return null;
+  const key = `assets/${id}`;
+  const range = req.headers.get('range');
+  // Range は自前で解釈する（範囲外は 416。R2 実装差に依存しない）
+  let want: { offset: number; length: number } | undefined;
+  if (range) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    const h = await bucket.head(key);
+    if (!h) return null;
+    const bad = () => new Response(null, { status: 416, headers: { 'content-range': `bytes */${h.size}`, 'accept-ranges': 'bytes' } });
+    if (!m || (!m[1] && !m[2])) return bad();
+    let start: number, end: number;
+    if (!m[1]) { start = Math.max(0, h.size - Number(m[2])); end = h.size - 1; } else { start = Number(m[1]); end = m[2] ? Math.min(Number(m[2]), h.size - 1) : h.size - 1; }
+    if (start >= h.size || end < start) return bad();
+    want = { offset: start, length: end - start + 1 };
+  }
+  const obj = await bucket.get(key, { range: want, onlyIf: req.headers });
+  if (!obj) return null;
+  const headers = new Headers(ASSET_HEADERS);
+  obj.writeHttpMetadata(headers);
+  headers.set('etag', obj.httpEtag);
+  if (!('body' in obj)) return new Response(null, { status: 304, headers });
+  if (want) {
+    headers.set('content-range', `bytes ${want.offset}-${want.offset + want.length - 1}/${obj.size}`);
+    headers.set('content-length', String(want.length));
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers.set('content-length', String(obj.size));
+  return new Response(obj.body, { status: 200, headers });
+}
 
 /** 素材配信: エッジのキャッシュ（不変ID・immutable）を優先し、Range 指定は全体から切り出して 206 を返す */
 async function serveAsset(req: Request, stub: DurableObjectStub, ctx: ExecutionContext): Promise<Response> {

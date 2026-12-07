@@ -3,11 +3,12 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { DB } from './db/index.js';
-import { bufferedSocket, createCore } from './core.js';
+import { bufferedSocket, createCore, BIN_PATH } from './core.js';
+import { PART_SIZE, type BlobStore } from './content.js';
 import { MSG, err } from './util.js';
 
 export { aggregateStats, bufferedSocket } from './core.js';
-export interface AppOptions { db: DB; staticDir?: string }
+export interface AppOptions { db: DB; staticDir?: string; blobs?: BlobStore }
 
 /** Node.js 用サーバー（ローカル開発・テスト）。本番は apps/worker（Cloudflare） */
 export function createApp(opts: AppOptions) {
@@ -17,11 +18,11 @@ export function createApp(opts: AppOptions) {
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? '/', 'http://x');
     if (!url.pathname.startsWith('/api/')) return serveStatic(url.pathname, res);
-    let body: string | undefined;
+    let body: Buffer | undefined;
     try { body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req); } catch { res.writeHead(413); res.end(); return; }
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
-    const r = await core.handleApi(new Request(`http://local${req.url}`, { method: req.method, headers, body }), req.socket.remoteAddress ?? '');
+    const r = await core.handleApi(new Request(`http://local${req.url}`, { method: req.method, headers, body: body as unknown as BodyInit | undefined }), req.socket.remoteAddress ?? '');
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(Buffer.from(await r.arrayBuffer()));
   }
@@ -53,13 +54,14 @@ export function createApp(opts: AppOptions) {
   return { server, mm, db };
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
-  // 管理API（演出一覧の一括保存など）は大きめ、それ以外は 64KB まで
-  const limit = (req.url ?? '').split('?')[0] === '/api/admin/assets' ? 12 * 1024 * 1024 : (req.url ?? '').startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024;
+function readBody(req: IncomingMessage): Promise<Buffer> {
+  // 管理API（演出一覧の一括保存など）は大きめ、分割アップロードは1分割まで、それ以外は 64KB まで
+  const path = (req.url ?? '').split('?')[0];
+  const limit = BIN_PATH.test(path) ? PART_SIZE + 1 : path === '/api/admin/assets' ? 12 * 1024 * 1024 : path.startsWith('/api/admin/') ? 1024 * 1024 : 64 * 1024;
   return new Promise((resolve, reject) => {
     let size = 0; const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => { size += c.length; if (size > limit) { reject(err(413, 'too_large', MSG.invalid)); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }

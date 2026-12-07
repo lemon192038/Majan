@@ -17,6 +17,7 @@ import {
 } from './config/runtime.js';
 import { ApiError, MSG, RateLimiter, err, verifyPassword } from './util.js';
 import type { CharStatus, Content } from './content.js';
+import { LARGE_VIDEO_MAX, PART_SIZE } from './content.js';
 import type { AnimStatus, Animations } from './animations.js';
 
 export type Role = 'super_admin' | 'admin' | 'moderator' | 'user';
@@ -39,7 +40,7 @@ export function permsOf(role: string, adminPerms: string): Perm[] {
 }
 export const isStaff = (role: string) => role === 'super_admin' || role === 'admin' || role === 'moderator';
 
-type Ctx = { body: Record<string, unknown>; query: URLSearchParams; params: string[]; token: string | null; me: acc.Account | null };
+type Ctx = { body: Record<string, unknown>; query: URLSearchParams; params: string[]; token: string | null; me: acc.Account | null; bin?: Uint8Array };
 type Route = (method: string, path: string, auth: boolean, h: (c: Ctx) => unknown) => void;
 export interface ErrorEntry { at: number; path: string; message: string }
 
@@ -332,13 +333,23 @@ export function registerAdmin(route: Route, db: DB, mm: MatchManager, errors: Er
 
   // ---------------- ノーコード コンテンツ制作（D-060） ----------------
   // 素材
-  route('GET', '/api/admin/assets', true, async (c) => { await staff(c, 'content'); return { items: await content.listAssets(c.query.get('q') ?? '', c.query.get('kind') ?? ''), storage: content.blobs.kind }; });
+  route('GET', '/api/admin/assets', true, async (c) => { await staff(c, 'content'); return { items: await content.listAssets(c.query.get('q') ?? '', c.query.get('kind') ?? ''), storage: content.blobs.kind, largeUpload: content.blobs.multipart ? { max: LARGE_VIDEO_MAX, partSize: PART_SIZE } : null }; });
   route('POST', '/api/admin/assets', true, async (c) => {
     const s = await staff(c, 'content');
     const a = await content.upload(s.id, c.body);
     await audit(s.id, 'asset_upload', null, { id: a.id, kind: a.kind, size: a.size }, null, a.name, null);
     return a;
   });
+  // 大容量動画の分割アップロード（D-074）: 開始 → 分割送信（バイナリ, 25MB 単位）→ 完了／中止
+  route('POST', '/api/admin/assets/uploads', true, async (c) => { const s = await staff(c, 'content'); return await content.startUpload(s.id, c.body); });
+  route('PUT', '/api/admin/assets/uploads/:id/parts/:n', true, async (c) => { await staff(c, 'content'); return await content.uploadPart(c.params[0], Number(c.params[1]), c.bin ?? new Uint8Array()); });
+  route('POST', '/api/admin/assets/uploads/:id/complete', true, async (c) => {
+    const s = await staff(c, 'content');
+    const a = await content.completeUpload(s.id, c.params[0], c.body);
+    await audit(s.id, 'asset_upload', null, { id: a.id, kind: a.kind, size: a.size, multipart: true }, null, a.name, null);
+    return a;
+  });
+  route('DELETE', '/api/admin/assets/uploads/:id', true, async (c) => { await staff(c, 'content'); await content.abortUpload(c.params[0]); return { ok: true }; });
   route('PUT', '/api/admin/assets/:id', true, async (c) => { const s = await staff(c, 'content'); const a = await content.updateAsset(c.params[0], c.body); await audit(s.id, 'asset_update', null, { id: a.id }, null, a.name, null); return a; });
   route('GET', '/api/admin/assets/:id/usage', true, async (c) => { await staff(c, 'content'); return { usage: await content.usage(c.params[0]) }; });
   route('DELETE', '/api/admin/assets/:id', true, async (c) => { const s = await staff(c, 'content'); await content.deleteAsset(c.params[0]); await audit(s.id, 'asset_delete', null, { id: c.params[0] }, null, null, null); return { ok: true }; });
