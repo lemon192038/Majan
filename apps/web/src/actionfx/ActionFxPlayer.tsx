@@ -1,6 +1,6 @@
 import { Component, ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
-import { catalog, settings } from '../api';
+import { catalog, refreshCatalogSoon, settings } from '../api';
 import { AnimPlayer, type AnimDef } from '../anim/AnimPlayer';
 import { GameAnim } from '../anim/GameAnim';
 import { CharaArt } from '../components/ui';
@@ -155,8 +155,10 @@ class Safe extends Component<{ onError: () => void; children: ComponentChildren 
 
 export function ActionFxPlayer(p: PlayerProps) {
   const key = useMemo(() => Math.random(), [p.fx.id]);
-  // 管理者作成の麻雀演出（D-070）: アニメーションを再生。未配信・軽量モードではレシピ（所属名の文字演出）で代替
-  const anim = p.fx.anim && !fxLight() ? (catalog.value?.animations as AnimDef[] | undefined)?.find((a) => a.id === p.fx.anim) : undefined;
+  // 管理者作成の麻雀演出（D-070）: 軽量モードでも作成したアニメーションを再生する（所持アイテムそのものの見た目のため）。
+  // カタログが古くアニメーションが無い場合は再取得し、届くまでの間だけ所属名の文字演出で代替
+  const anim = p.fx.anim ? (catalog.value?.animations as AnimDef[] | undefined)?.find((a) => a.id === p.fx.anim) : undefined;
+  if (p.fx.anim && !anim) refreshCatalogSoon();
   if (anim) return <Safe onError={() => p.onDone?.()}><AnimFx key={key} {...p} anim={anim} /></Safe>;
   return <Safe onError={() => p.onDone?.()}><Inner key={key} {...p} /></Safe>;
 }

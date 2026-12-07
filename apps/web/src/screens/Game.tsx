@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { countsOf, kindOf, waits, shanten } from '@mc/engine';
 import { AssistAdvice, assist } from '@mc/ai';
-import { api, call, catalog, me, onWs, settings, sfx, showToast, watchMatch, wsSend, wsStatus, refreshMe, saveSettings } from '../api';
+import { api, call, catalog, me, onWs, settings, sfx, showToast, watchMatch, wsSend, wsStatus, refreshMe, saveSettings, refreshCatalogSoon } from '../api';
 import { go } from '../nav';
 import { Chara, CharaArt, Modal, Seg, Tile, tileName, isRedTile } from '../components/ui';
 import { meldLayout } from '../game/meldLayout';
@@ -18,6 +18,7 @@ type Act = { type: string; tile?: number; riichi?: boolean; kind?: number; tiles
 function discardKey(t: number, drawn: number | null, players: number) { return `${kindOf(t)}:${t === drawn ? 'd' : ''}:${isRedTile(t, players) ? 'r' : ''}`; }
 
 export function GameScreen(p: { matchId: string }) {
+  useEffect(() => refreshCatalogSoon(), []); // 装備中の演出（公開直後の麻雀演出）を再生できるよう最新化
   const [st, setSt] = useState<any>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [riichiMode, setRiichiMode] = useState(false);

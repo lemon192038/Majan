@@ -1,4 +1,4 @@
-import { catalog, settings } from '../api';
+import { catalog, refreshCatalogSoon, settings } from '../api';
 import type { Rarity } from '../gacha/types';
 
 /**
@@ -45,6 +45,8 @@ export function validRecipe(r: unknown): r is FxRecipe {
 /** 装備IDから再生する演出を決める（未設定・未知・カテゴリ不一致・破損データは標準） */
 export function resolveFx(id: string | null | undefined, cat: FxCategory): FxDef {
   const f = fxGet(id);
+  // 公開直後の麻雀演出（D-070）が古いカタログに無い場合は再取得（今回は標準で再生し、次回から反映）
+  if (!f && id?.startsWith('fx_anim_')) refreshCatalogSoon();
   if (cat === 'stick') return f && f.category === 'stick' && f.stick?.body ? f : (fxGet('fx_stick_std') ?? BUILTIN('stick'));
   if (f && f.category === cat && validRecipe(f.recipe)) return f;
   const std = fxGet(`fx_${cat}_std`);

@@ -1001,3 +1001,5 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .afx-anim { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
 .afx-anim .ap-stage { width: 100%; max-height: 100%; }
 .side .side-logout { color: #ff9a9a; margin-top: 8px; border-top: 1px solid #2a2f6a; border-radius: 0; }
+/* 新バージョン通知 */
+.update-bar { position: fixed; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 200; display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 12px; background: #1d2366; border: 1px solid #ffd479; box-shadow: 0 6px 20px #0008; white-space: nowrap; }

@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import './styles.css';
-import { applySettings, connectWs, loadCatalog, me, onWs, refreshMe, toast, token, catalog, showToast, logout } from './api';
+import { applySettings, connectWs, loadCatalog, me, onWs, refreshMe, toast, token, catalog, showToast, logout, newVersion, checkVersion, refreshCatalogSoon } from './api';
 import { Login } from './screens/Login';
 import { Home } from './screens/Home';
 import { Play, RoomScreen } from './screens/Play';
@@ -95,11 +95,19 @@ function App() {
   const [ready, setReady] = useState(false);
   useEffect(() => { applySettings(); loadCatalog().then(() => refreshMe()).finally(() => setReady(true)).catch(() => {}); }, []);
   useEffect(() => { if (token.value) { connectWs(); void refreshMe(); } }, [token.value]);
+  // 画面に戻った時・10分ごとに最新データ（公開された演出など）と新バージョンを確認
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible') { refreshCatalogSoon(); void checkVersion(); } };
+    document.addEventListener('visibilitychange', check);
+    const t = setInterval(check, 600_000);
+    return () => { document.removeEventListener('visibilitychange', check); clearInterval(t); };
+  }, []);
   if (!ready || !catalog.value) return <div class="page"><p>読み込み中…</p></div>;
   return (
     <>
       {token.value && me.value ? <Shell /> : <Login />}
       {toast.value && <div class="toast" role="status">{toast.value}</div>}
+      {newVersion.value && <div class="update-bar" role="status">新しいバージョンがあります<button class="btn small primary" onClick={() => location.reload()}>更新</button><button class="btn small" onClick={() => { newVersion.value = false; }}>あとで</button></div>}
     </>
   );
 }

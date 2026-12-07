@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api, call, catalog, me, newKey, refreshMe, showToast } from '../api';
+import { api, call, catalog, me, newKey, refreshMe, showToast, refreshCatalogSoon } from '../api';
 import { Modal, Seg } from '../components/ui';
 import { GachaController } from '../gacha/GachaController';
 import { GachaResultManager } from '../gacha/GachaResultManager';
@@ -14,6 +14,7 @@ type Tab = 'gacha' | 'book' | 'equip' | 'exchange' | 'history';
 
 /** 麻雀アクション演出：ガチャ・図鑑・装備・交換所・履歴 */
 export function ActionFxScreen() {
+  useEffect(() => refreshCatalogSoon(), []); // 公開直後の演出を反映
   const cat = catalog.value;
   const [tab, setTab] = useState<Tab>('gacha');
   const [st, setSt] = useState<any>(null);

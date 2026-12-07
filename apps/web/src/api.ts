@@ -48,6 +48,25 @@ export async function refreshMe() {
 }
 /** 管理画面での変更（演出の公開など）を即時反映するための再取得 */
 export async function reloadCatalog() { try { catalog.value = await api('/api/catalog'); } catch { /* 既存のカタログで継続 */ } }
+/** 開いたままのタブでカタログが古い場合の再取得（連続呼び出しは5秒に1回へ間引く） */
+let lastRefresh = 0;
+export function refreshCatalogSoon() {
+  const now = Date.now();
+  if (now - lastRefresh < 5000) return;
+  lastRefresh = now;
+  void reloadCatalog();
+}
+/** 新しいバージョンの配信検知（iPad Safari 等で開きっぱなしのタブが古い画面のまま動くのを防ぐ） */
+export const newVersion = signal(false);
+export async function checkVersion() {
+  try {
+    const cur = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]')?.getAttribute('src');
+    if (!cur) return;
+    const html = await (await fetch('/', { cache: 'no-store' })).text();
+    const latest = html.match(/\/assets\/index-[A-Za-z0-9_-]+\.js/)?.[0];
+    if (latest && !cur.endsWith(latest)) newVersion.value = true;
+  } catch { /* 通信失敗時は次回 */ }
+}
 export async function loadCatalog() {
   if (catalog.value) return;
   catalog.value = await api('/api/catalog');
