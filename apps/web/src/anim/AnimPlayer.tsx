@@ -60,12 +60,16 @@ export function layerState(l: AnimLayer, t: number) {
 /** 動画素材（D-073）。プレイヤーの時刻 t に合わせて再生位置を同期（一時停止・シーク対応）。iOS は音付き自動再生を拒否する場合があるため、失敗時は消音で再生 */
 function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boolean; volume: number; style: Record<string, string> }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const lastSeek = useRef(0);
+  /** play() の開始待ち（音付きは開始に時間がかかる。その間に毎フレーム play()/シークを繰り返すとカクつく） */
+  const starting = useRef(false);
   const { l } = p;
   const active = !l.hidden && p.t >= l.start && p.t <= l.end;
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
-    v.volume = Math.max(0, Math.min(1, l.volume * p.volume));
+    const vol = Math.max(0, Math.min(1, l.volume * p.volume));
+    if (Math.abs(v.volume - vol) > 0.001) v.volume = vol;
     const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : null;
     const local = Math.max(0, (p.t - l.start) / 1000);
     const target = d ? (l.loop ? local % d : Math.min(local, d)) : local;
@@ -74,8 +78,18 @@ function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boole
       if (active && Math.abs(v.currentTime - target) > 0.05) { try { v.currentTime = target; } catch { /* メタデータ未読込 */ } }
       return;
     }
-    if (Math.abs(v.currentTime - target) > 0.35) { try { v.currentTime = target; } catch { /* 読込中 */ } }
-    if (v.paused && !(d && !l.loop && local >= d)) v.play().catch(() => { v.muted = true; void v.play().catch(() => {}); });
+    // 再生中の位置合わせは大きくずれた時だけ（音付き再生は開始が遅れやすく、小さなずれで毎回シークすると音と映像がカクつく）。
+    // 読み込み中はシークしない（さらに遅れるため）。直前のシークから1.5秒は様子を見る
+    if (starting.current) return;
+    const now = performance.now();
+    const diff = Math.abs(v.currentTime - target);
+    const drift = d && l.loop ? Math.min(diff, d - diff) : diff; // 繰り返し再生の継ぎ目はずれとみなさない
+    if (v.paused) { if (Math.abs(v.currentTime - target) > 0.25 && v.readyState >= 1) { try { v.currentTime = target; lastSeek.current = now; } catch { /* 読込中 */ } } }
+    else if (drift > 1.2 && v.readyState >= 3 && !v.seeking && now - lastSeek.current > 1500) { try { v.currentTime = target; lastSeek.current = now; } catch { /* 読込中 */ } }
+    if (v.paused && !(d && !l.loop && local >= d)) {
+      starting.current = true;
+      v.play().catch((e) => { if ((e as DOMException)?.name !== 'NotAllowedError') return; v.muted = true; return v.play().catch(() => {}); }).finally(() => { starting.current = false; });
+    }
   }, [p.t, p.playing, active]);
   useEffect(() => () => ref.current?.pause(), []);
   return <video ref={ref} class="ap-layer ap-img ap-video" src={assetUrl(l.asset)} muted={!p.sound || l.volume === 0} playsInline preload="auto" loop={!!l.loop} disablePictureInPicture style={{ ...p.style, width: `${l.w}%` }} />;
