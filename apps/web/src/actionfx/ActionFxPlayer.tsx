@@ -166,7 +166,7 @@ export function ActionFxPlayer(p: PlayerProps) {
 function AnimFx(p: PlayerProps & { anim: AnimDef }) {
   const vol = settings.value.volume;
   if (p.mode === 'preview') return <div class="afx-anim"><AnimPlayer anim={p.anim} loop={p.loop} sound={p.sound !== false && vol > 0} volume={vol} onDone={p.onDone} /></div>;
-  return <GameAnim anim={p.anim} maxMs={p.maxMs ?? p.anim.dur} onDone={() => p.onDone?.()} />;
+  return <GameAnim anim={p.anim} maxMs={p.maxMs ?? p.anim.dur} pos={p.pos} onDone={() => p.onDone?.()} />;
 }
 
 /** アイコン（図鑑・装備・ガチャ結果） */

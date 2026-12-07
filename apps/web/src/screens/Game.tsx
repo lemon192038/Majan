@@ -443,13 +443,19 @@ const afxCallMax = () => Number(catalog.value?.config?.fx?.afxCallMaxMs) || AFX_
 const LIMIT_RANK: Record<string, number> = { '満貫': 1, '跳満': 2, '倍満': 3, '三倍満': 4, '数え役満': 5, '役満': 5 };
 
 /** 和了時のカットイン演出（ロン／ツモ）。役満・数え役満は「その他」枠に装備した演出を優先（D-070） */
+/** 和了者の席位置（自分から見て下・右・上・左）。手元表示の麻雀演出の位置に使う（D-075） */
+function seatWhere(st: any, seat: number) {
+  const n = st.players.length; const d = (seat - (st.seat ?? 0) + n) % n;
+  return d === 0 ? 'bottom' : n === 3 ? (d === 1 ? 'right' : 'left') : ['bottom', 'right', 'top', 'left'][d];
+}
+
 function WinCutin(p: { st: any; w: any; onDone: () => void }) {
   const info = p.st.players[p.w.seat];
   if (settings.value.afxOn && (LIMIT_RANK[p.w.score?.limit] ?? 0) >= 5) {
     const o = resolveFx(info.fx?.other, 'other');
     if (o.acquisition !== 'default') return (
       <div class="afx-win" onClick={p.onDone}>
-        <ActionFxPlayer fx={o} mode="full" mul={speedMul(0)} maxMs={8000} charId={info.characterId} name={info.name} onDone={p.onDone} />
+        <ActionFxPlayer fx={o} mode="full" pos={seatWhere(p.st, p.w.seat)} mul={speedMul(0)} maxMs={8000} charId={info.characterId} name={info.name} onDone={p.onDone} />
       </div>
     );
   }
@@ -465,7 +471,7 @@ function WinStd(p: { st: any; w: any; onDone: () => void }) {
     const fx = resolveFx(info.fx?.[cat], cat);
     return (
       <div class="afx-win" onClick={p.onDone}>
-        <ActionFxPlayer fx={fx} mode="full" mul={speedMul(0)} maxMs={fx.anim ? 5000 : 3200} charId={info.characterId} name={info.name} onDone={p.onDone} />
+        <ActionFxPlayer fx={fx} mode="full" pos={seatWhere(st, w.seat)} mul={speedMul(0)} maxMs={fx.anim ? 5000 : 3200} charId={info.characterId} name={info.name} onDone={p.onDone} />
       </div>
     );
   }

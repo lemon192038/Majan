@@ -16,6 +16,8 @@ export interface AnimDef {
   id?: string; name: string; dur: number; bgColor: string; bg: string | null; bgm: string | null; bgmVolume: number; shake: number; layers: AnimLayer[];
   logo?: string | null; main?: string | null; thumb?: string | null;
   kind?: 'gacha' | 'mahjong';
+  /** 麻雀演出のアイテム設定（表示位置 D-075） */
+  item?: { display?: 'full' | 'seat' } | null;
 }
 export const KIND_JA: Record<string, string> = { gacha: '🎰 ガチャ演出', mahjong: '🀄 麻雀演出' };
 export const assetUrl = (id: string | null | undefined) => (id ? `/api/assets/${id}` : '');

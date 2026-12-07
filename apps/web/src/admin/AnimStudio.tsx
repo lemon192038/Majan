@@ -17,7 +17,9 @@ const EASE_JA: [string, string][] = [['easeOut', 'だんだん遅く'], ['easeIn
 /** 麻雀演出の所属（D-070）。その他＝役満・数え役満の和了時に再生 */
 export const ITEM_CAT_JA: [string, string][] = [['pon', 'ポン'], ['chi', 'チー'], ['kan', 'カン'], ['tsumo', 'ツモ'], ['ron', 'ロン'], ['riichi', 'リーチ'], ['other', 'その他（役満・数え役満の和了）']];
 const BASE_RARITIES = ['N', 'R', 'SR', 'SSR', 'UR', 'LR'];
-const ITEM0 = () => ({ category: '', rarity: '', pool: '', icon: '🎬', color: '#ffcc66' });
+const ITEM0 = () => ({ category: '', rarity: '', pool: '', icon: '🎬', color: '#ffcc66', display: 'full' });
+/** 対局中の表示位置（D-075） */
+const DISPLAY_JA: [string, string][] = [['full', '全画面（画面いっぱいに表示）'], ['seat', '手元（演出したプレイヤーの席の近くに表示）']];
 
 let seq = 0;
 const lid = () => `l${Date.now().toString(36).slice(-5)}${(seq++).toString(36)}`;
@@ -53,7 +55,7 @@ export function AnimationsAdmin() {
             <div class={`cs-char st-${a.status}`}>
               <div class="cs-char-img an-thumb" style={{ background: a.bgColor }}>{a.thumb || a.main || a.logo || a.bg ? <img src={assetUrl(a.thumb ?? a.main ?? a.logo ?? a.bg)} alt="" loading="lazy" /> : <span>🎬</span>}</div>
               <b><i class={`an-kind k-${a.kind}`}>{KIND_JA[a.kind]}</i> {a.name}</b>
-              {a.kind === 'mahjong' && a.item && <span class="an-item">{a.item.icon} 所属: {ITEM_CAT_JA.find(([k]) => k === a.item.category)?.[1].replace(/（.*/, '')} ／ <b class={`rar ${a.item.rarity}`}>{a.item.rarity}</b></span>}
+              {a.kind === 'mahjong' && a.item && <span class="an-item">{a.item.icon} 所属: {ITEM_CAT_JA.find(([k]) => k === a.item.category)?.[1].replace(/（.*/, '')} ／ <b class={`rar ${a.item.rarity}`}>{a.item.rarity}</b> ／ {a.item.display === 'seat' ? '手元' : '全画面'}</span>}
               <span class="adm-muted">{(a.dur / 1000).toFixed(1)}秒・素材{a.layers.length}個 ／ v{a.version}</span>
               <span><i class={`cs-st ${a.status}`}>{STATUS_JA[a.status]}</i>{a.usedBy.length ? ` 使用中: ${a.usedBy.join('、')}` : ''}</span>
               <div class="cs-acts">
@@ -238,6 +240,7 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
         {a.kind === 'mahjong' && <>
           <label>所属<select value={a.item.category} onChange={(e) => item('category', (e.target as HTMLSelectElement).value)}><option value="">選択してください</option>{ITEM_CAT_JA.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
           <label>レアリティ<select value={a.item.rarity} onChange={(e) => item('rarity', (e.target as HTMLSelectElement).value)}><option value="">選択</option>{BASE_RARITIES.map((r) => <option value={r}>{r}</option>)}</select></label>
+          <label>表示位置<select value={a.item.display ?? 'full'} onChange={(e) => item('display', (e.target as HTMLSelectElement).value)}>{DISPLAY_JA.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
         </>}
       </div>
       <div class="an-cols">

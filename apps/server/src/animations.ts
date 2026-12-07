@@ -45,7 +45,10 @@ export interface AnimData {
   /** Phase 4 の自動挿入（D-070 で廃止。互換のため形だけ保持し常に OFF） */
   auto: { on: boolean; actions: AnimAction[]; timing: 'start' | 'replace'; priority: number; random: boolean; gachas: string[]; chars: string[] };
 }
-export interface AnimItem { category: FxCategory; rarity: Rarity; pool: string | null; icon: string; color: string }
+/** 対局中の表示位置: full=画面全体 / seat=演出したプレイヤーの手元（席の近く）（D-075） */
+export const ANIM_DISPLAYS = ['full', 'seat'] as const;
+export type AnimDisplay = typeof ANIM_DISPLAYS[number];
+export interface AnimItem { category: FxCategory; rarity: Rarity; pool: string | null; icon: string; color: string; display: AnimDisplay }
 export type AnimStatus = 'draft' | 'published' | 'hidden';
 export interface AnimRow extends AnimData { id: string; status: AnimStatus; version: number; created_at: number; updated_at: number; created_by: number | null }
 
@@ -58,7 +61,7 @@ const MAX_DUR = 30000;
 const withKind = (d: any) => {
   const kind = ANIM_KINDS.includes(d.kind) ? d.kind : d.auto?.on ? 'mahjong' : 'gacha';
   const act = d.auto?.actions?.[0];
-  const item = kind === 'mahjong' ? d.item ?? { category: act === 'special' || !ANIM_FX_CATEGORIES.includes(act) ? 'other' : act, rarity: 'N', pool: null, icon: '🎬', color: '#ffcc66' } : null;
+  const item = kind === 'mahjong' ? d.item ? { display: 'full', ...d.item } : { category: act === 'special' || !ANIM_FX_CATEGORIES.includes(act) ? 'other' : act, rarity: 'N', pool: null, icon: '🎬', color: '#ffcc66', display: 'full' } : null;
   return { ...d, kind, item, auto: { ...d.auto, on: false } };
 };
 /** アニメーション → 演出アイテムID（カテゴリ変更でも変わらない） */
@@ -154,7 +157,9 @@ export function createAnimations(db: DB, content: Content) {
       if (it.pool !== undefined && it.pool !== null && it.pool !== '' && (typeof it.pool !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(it.pool))) throw err(400, 'invalid', '排出プールIDが不正です。');
       const icon = it.icon === undefined || it.icon === '' ? '🎬' : it.icon;
       if (typeof icon !== 'string' || [...icon].length > 4) throw err(400, 'invalid', 'アイコンは4文字以内です。');
-      item = { category: it.category as FxCategory, rarity: it.rarity as Rarity, pool: (it.pool as string) || null, icon, color: color(it.color, '#ffcc66', 'アイコン色') };
+      const display = it.display === undefined || it.display === null ? 'full' : it.display;
+      if (!ANIM_DISPLAYS.includes(display as AnimDisplay)) throw err(400, 'invalid', '表示位置は「全画面」か「手元」を選択してください。');
+      item = { category: it.category as FxCategory, rarity: it.rarity as Rarity, pool: (it.pool as string) || null, icon, color: color(it.color, '#ffcc66', 'アイコン色'), display: display as AnimDisplay };
     }
     return {
       kind, item,

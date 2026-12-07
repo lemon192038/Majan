@@ -311,6 +311,10 @@ describe('麻雀演出のアイテム化（D-070）', () => {
     const body = { name: 'ポン雷鳴', kind: 'mahjong', item: { category: 'pon', rarity: 'SSR', icon: '⚡', color: '#ffee00' }, dur: 1500, layers: [{ type: 'text', text: 'ポン', start: 0, end: 1500 }] };
     const a = (await api('/api/admin/animations', { token: sup.token, body })).data;
     const fxId = `fx_anim_${a.id.slice(3)}`;
+    // 表示位置（D-075）: 未指定は全画面。不正値は400。手元に変更できる
+    expect(a.item.display).toBe('full');
+    expect((await api(`/api/admin/animations/${a.id}`, { method: 'PUT', token: sup.token, body: { ...body, item: { ...body.item, display: 'corner' } } })).status).toBe(400);
+    expect((await api(`/api/admin/animations/${a.id}`, { method: 'PUT', token: sup.token, body: { ...body, item: { ...body.item, display: 'seat' } } })).data.item.display).toBe('seat');
     // 下書きはアイテムにならない
     expect((await api('/api/catalog')).data.actionFx.items.some((f: any) => f.id === fxId)).toBe(false);
     const total0 = (await api('/api/admin/dashboard', { token: sup.token })).data.actionFx.total;
@@ -319,6 +323,7 @@ describe('麻雀演出のアイテム化（D-070）', () => {
     expect((await api('/api/admin/dashboard', { token: sup.token })).data.actionFx.total).toBe(total0 + 1);
     expect((await api('/api/admin/actionfx', { token: sup.token })).data.items.find((f: any) => f.id === fxId)).toMatchObject({ category: 'pon', rarity: 'SSR', anim: a.id });
     let cat = (await api('/api/catalog')).data;
+    expect(cat.animations.find((x: any) => x.id === a.id).item.display).toBe('seat');
     expect(cat.actionFx.items.find((f: any) => f.id === fxId)).toMatchObject({ name: 'ポン雷鳴', category: 'pon', rarity: 'SSR', icon: '⚡', anim: a.id, published: true });
     expect(cat.animations.some((x: any) => x.id === a.id)).toBe(true);
     // 恒常の演出ガチャには勝手に入らない（プール未指定）
