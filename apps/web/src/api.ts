@@ -46,6 +46,8 @@ export async function refreshMe() {
   if (!token.value) return;
   try { me.value = await api('/api/me'); } catch { /* 401 時は token が消える */ }
 }
+/** 管理画面での変更（演出の公開など）を即時反映するための再取得 */
+export async function reloadCatalog() { try { catalog.value = await api('/api/catalog'); } catch { /* 既存のカタログで継続 */ } }
 export async function loadCatalog() {
   if (catalog.value) return;
   catalog.value = await api('/api/catalog');

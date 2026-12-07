@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { catalog, showToast } from '../api';
+import { catalog, reloadCatalog, showToast } from '../api';
 import { A, Panel, confirmOp } from './AdminConsole';
 import { AssetSlot } from './ContentStudio';
 import { AnimPlayer, assetUrl, type AnimDef, type AnimLayer, KIND_JA } from '../anim/AnimPlayer';
@@ -39,7 +39,7 @@ export function AnimationsAdmin() {
   const load = () => void A('/api/admin/animations').then((r) => r && setItems(r.items));
   useEffect(() => { load(); void A('/api/admin/rarities').then((r) => r && setRarities(r.items ?? r.rarities ?? [])); }, []);
   if (!items) return <p>読み込み中…</p>;
-  const status = (a: any, s: string) => A(`/api/admin/animations/${a.id}/status`, { status: s }).then((r) => { if (r) { showToast(`${STATUS_JA[s]}にしました`); load(); } });
+  const status = (a: any, s: string) => A(`/api/admin/animations/${a.id}/status`, { status: s }).then((r) => { if (r) { showToast(a.kind === 'mahjong' && s === 'published' ? '公開しました（演出アイテムとして登録・ガチャの排出対象で選択できます）' : `${STATUS_JA[s]}にしました`); load(); void reloadCatalog(); } });
   const list = items.filter((a) => (!filter || a.status === filter) && (!kind || a.kind === kind));
   return (
     <>
@@ -226,7 +226,7 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
     setBusy(true);
     const r = p.a.id ? await A(`/api/admin/animations/${p.a.id}`, a, 'PUT') : await A('/api/admin/animations', a);
     setBusy(false);
-    if (r) { showToast(p.a.id ? '保存しました' : '作成しました（下書き）'); p.onSaved(); }
+    if (r) { showToast(p.a.id ? '保存しました' : '作成しました（下書き）'); p.onSaved(); void reloadCatalog(); }
   };
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   return (

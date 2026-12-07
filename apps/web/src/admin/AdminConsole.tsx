@@ -1,6 +1,6 @@
 import { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { api, catalog, me, showToast, logout } from '../api';
+import { api, catalog, me, showToast, logout, reloadCatalog } from '../api';
 import { go } from '../nav';
 import { ActionFxPlayer, FxIcon } from '../actionfx/ActionFxPlayer';
 import { StickView } from '../actionfx/StickView';
@@ -15,7 +15,7 @@ import { AnimationsAdmin } from './AnimStudio';
  * 表示の出し分けは利便性のためだけで、権限の判定と実行可否はすべてサーバーが毎回検証する。
  */
 const RAR = ['LR', 'UR', 'SSR', 'SR', 'R', 'N'];
-const CATS: [string, string][] = [['pon', 'ポン'], ['chi', 'チー'], ['kan', 'カン'], ['tsumo', 'ツモ'], ['ron', 'ロン'], ['riichi', 'リーチ'], ['stick', '供託棒']];
+const CATS: [string, string][] = [['pon', 'ポン'], ['chi', 'チー'], ['kan', 'カン'], ['tsumo', 'ツモ'], ['ron', 'ロン'], ['riichi', 'リーチ'], ['stick', '供託棒'], ['other', 'その他']];
 const CUR: [string, string][] = [['CC', 'CC（コイン）'], ['EP', '交換P（ガチャ）'], ['FP', '演出P（演出ガチャ）'], ['EVT', 'イベントP']];
 const ROLE_JA: Record<string, string> = { super_admin: 'SUPER_ADMIN', admin: 'ADMIN', moderator: 'MODERATOR', user: 'USER' };
 const PERM_JA: Record<string, string> = {
@@ -409,12 +409,12 @@ function Gacha() {
   const [dirty, setDirty] = useState(false);
   const [autoPools, setAutoPools] = useState<Record<string, string[]>>({});
   const load = () => void A('/api/admin/banners').then((r) => { if (r) { setList(r.banners); setAutoPools(r.autoPools ?? {}); setDirty(false); } });
-  useEffect(load, []);
+  useEffect(() => { load(); void reloadCatalog(); }, []); // 公開直後の演出（麻雀演出）を排出対象の候補に出すため最新カタログを取得
   if (!list) return <p>読み込み中…</p>;
   const b = list[sel];
   const upd = (patch: any) => { setList(list.map((x, i) => (i === sel ? { ...x, ...patch } : x))); setDirty(true); };
   const cat = catalog.value;
-  const candidates: [string, string, string][] = !b ? [] : b.kind === 'actionfx' ? (cat.actionFx.items as FxDef[]).filter((f) => f.acquisition === 'gacha').map((f) => [f.id, f.rarity, `${f.category}：${f.name}`])
+  const candidates: [string, string, string][] = !b ? [] : b.kind === 'actionfx' ? (cat.actionFx.items as FxDef[]).filter((f) => f.acquisition === 'gacha' && (f.published !== false || b.items?.includes(f.id))).map((f) => [f.id, f.rarity, `${CATS.find((c) => c[0] === f.category)?.[1] ?? f.category}：${f.anim ? '🎬' : ''}${f.name}${f.published === false ? '（非公開）' : ''}`])
     : b.kind === 'character' ? cat.characters.map((c: any) => [c.id, c.rarity, c.name]) : cat.costumes.map((c: any) => [c.id, c.rarity, c.name]);
   // 「自動」の排出対象（保存前の新規ガチャはガチャ入手のアイテムで代用。演出は候補自体がガチャ入手のみ）
   const gachaOnly = new Set<string>(!b ? [] : b.kind === 'character' ? cat.characters.filter((c: any) => c.acquisition === 'gacha').map((c: any) => c.id) : b.kind === 'costume' ? cat.costumes.filter((c: any) => c.acquisition === 'gacha').map((c: any) => c.id) : candidates.map((c) => c[0]));
@@ -472,25 +472,31 @@ function FxAdmin(p: { can: (x: string) => boolean }) {
   const [jsonErr, setJsonErr] = useState('');
   const [prev, setPrev] = useState(0);
   const [give, setGive] = useState('');
-  const load = () => void A('/api/admin/actionfx').then((r) => { if (r) { setList(r.items.filter((f: any) => !f.anim)); setDirty(false); } });
-  useEffect(load, []);
+  const load = () => void A('/api/admin/actionfx').then((r) => { if (r) { setList(r.items); setDirty(false); } });
+  // 麻雀演出（アニメーション由来）のプレビューに最新のアニメーションが必要なためカタログも再取得
+  useEffect(() => { load(); void reloadCatalog(); }, []);
   const f = list?.find((x) => x.id === sel);
   useEffect(() => { if (f) { setJson(JSON.stringify(f.category === 'stick' ? f.stick : f.recipe, null, 1)); setJsonErr(''); } }, [sel, list && !!f]);
   if (!list) return <p>読み込み中…</p>;
   const upd = (patch: any) => { setList(list.map((x) => (x.id === sel ? { ...x, ...patch } : x))); setDirty(true); };
-  const save = () => confirmOp({ title: '演出データを保存', needReason: true, lines: <p>即時に反映されます。標準演出は削除できません。部品構成が同じ「色違い」は保存できません。</p>, run: async (x) => { const r = await A('/api/admin/actionfx', { items: list, reason: x.reason }, 'PUT'); if (r) { setList(r.items.filter((f: any) => !f.anim)); setDirty(false); showToast('保存しました（カタログ再読込で全画面に反映）'); } return !!r; } });
+  const save = () => confirmOp({ title: '演出データを保存', needReason: true, lines: <p>即時に反映されます。標準演出は削除できません。部品構成が同じ「色違い」は保存できません。</p>, run: async (x) => { const r = await A('/api/admin/actionfx', { items: list, reason: x.reason }, 'PUT'); if (r) { setList(r.items); setDirty(false); showToast('保存しました（カタログ再読込で全画面に反映）'); } return !!r; } });
   const shown = list.filter((x) => x.category === cat).sort((a, b) => (a.acquisition === 'default' ? -1 : b.acquisition === 'default' ? 1 : RAR.indexOf(a.rarity) - RAR.indexOf(b.rarity)));
   return (
     <Panel title="演出・アイテム管理" right={<><button class="adm-btn sm" disabled={!dirty} onClick={load}>変更を破棄</button><button class="adm-btn primary" disabled={!dirty} onClick={save}>保存…</button></>}>
       <div class="adm-tabs">{CATS.map(([k, l]) => <button class={k === cat ? 'on' : ''} onClick={() => { setCat(k); setSel(null); }}>{l}（{list.filter((x) => x.category === k).length}）</button>)}</div>
       <div class="adm-fx">
         <div class="adm-fxlist">
-          {shown.map((x) => <button class={`${x.id === sel ? 'on' : ''} ${x.published === false ? 'off' : ''}`} onClick={() => setSel(x.id)}><FxIcon fx={x} size={32} /><span class={`rar ${x.rarity}`}>{x.acquisition === 'default' ? '標準' : x.rarity}</span><span>{x.name}</span>{x.published === false && <small>非公開</small>}{(x.from || x.until) && <small>期間</small>}</button>)}
+          {shown.map((x) => <button class={`${x.id === sel ? 'on' : ''} ${x.published === false ? 'off' : ''}`} onClick={() => setSel(x.id)}><FxIcon fx={x} size={32} /><span class={`rar ${x.rarity}`}>{x.acquisition === 'default' ? '標準' : x.rarity}</span><span>{x.anim ? '🎬 ' : ''}{x.name}</span>{x.published === false && <small>非公開</small>}{(x.from || x.until) && <small>期間</small>}</button>)}
           <button onClick={() => { const base = shown.find((x) => x.acquisition === 'gacha') ?? shown[0]; const id = `fx_${cat}_new${Date.now().toString(36)}`; setList([...list, { ...structuredClone(base), id, name: '新しい演出', acquisition: 'gacha', published: false, version: '1.0.0' }]); setSel(id); setDirty(true); }}>＋ 演出を追加（選択中をコピー）</button>
         </div>
         {f && <div class="adm-fxedit">
           <div class="adm-fxprev" onClick={() => setPrev((n) => n + 1)}>{f.category === 'stick' ? <div class="stick-stage" style={{ height: '100%' }}><StickView key={`${f.id}:${prev}:${json.length}`} skin={f.stick} class="drop" /></div> : <ActionFxPlayer key={`${f.id}:${prev}:${json.length}`} fx={f} mode="preview" sound={false} />}</div>
           <div class="adm-row"><button class="adm-btn sm" onClick={() => setPrev((n) => n + 1)}>▶ プレビュー</button><span class="adm-muted">{f.id}</span></div>
+          {f.anim ? <div class="adm-form">
+            <p class="full">🎬 アニメーション制作で作成した麻雀演出です（{f.published === false ? '非公開：排出停止中' : '公開中'}）。所属 <b>{CATS.find((c) => c[0] === f.category)?.[1]}</b> ／ レアリティ <b class={`rar ${f.rarity}`}>{f.rarity}</b> ／ 排出プール {f.pool === 'anim' ? '未指定（ガチャの排出対象で個別に配置）' : f.pool}</p>
+            <p class="full adm-muted">内容・所属・レアリティ・公開状態は「アニメーション制作」で編集します。ガチャへの配置は「ガチャ」の排出対象で選択できます。</p>
+            <div class="full adm-row"><button class="adm-btn sm" onClick={() => go('/admin/animations')}>🎬 アニメーション制作で編集</button></div>
+          </div> : <>
           <div class="adm-form">
             <label>名前<input value={f.name} onInput={(e) => upd({ name: (e.target as HTMLInputElement).value })} /></label>
             <label>カテゴリー<select value={f.category} disabled={f.acquisition === 'default'} onChange={(e) => upd({ category: (e.target as HTMLSelectElement).value })}>{CATS.map(([k, l]) => <option value={k}>{l}</option>)}</select></label>
@@ -505,12 +511,13 @@ function FxAdmin(p: { can: (x: string) => boolean }) {
             <textarea class="adm-json" value={json} onInput={(e) => { const t = (e.target as HTMLTextAreaElement).value; setJson(t); try { upd(f.category === 'stick' ? { stick: JSON.parse(t) } : { recipe: JSON.parse(t) }); setJsonErr(''); } catch (er) { setJsonErr((er as Error).message); } }} />
             {jsonErr && <span class="adm-err">JSONエラー: {jsonErr}</span>}
           </label>
+          </>}
           {p.can('economy') && f.acquisition === 'gacha' && <div class="adm-row">
             <input placeholder="プレイヤーID" value={give} onInput={(e) => setGive((e.target as HTMLInputElement).value)} style={{ width: 140 }} />
             <button class="adm-btn sm" disabled={!give || dirty} title={dirty ? '先に保存してください' : ''} onClick={() => confirmOp({ title: `${f.name} を ${give} に配布`, needReason: true, run: async (x) => !!(await A(`/api/admin/players/${give}/items`, { type: 'actionfx', itemId: f.id, reason: x.reason })) && (showToast('配布しました'), true) })}>個別配布</button>
             <button class="adm-btn sm red" disabled={dirty} onClick={() => confirmOp({ title: `${f.name} を全員に配布`, needReason: true, danger: true, phrase: '全員に配布', run: async (x) => { const r = await A('/api/admin/grant-all', { kind: 'item', type: 'actionfx', itemId: f.id, ...x }); if (r) showToast(`${r.granted} 人に配布しました`); return !!r; } })}>全員に配布…</button>
           </div>}
-          {f.acquisition !== 'default' && <button class="adm-btn sm red" onClick={() => confirmOp({ title: `「${f.name}」を削除`, danger: true, lines: <p>保存するまで反映されません。装備中のプレイヤーは標準演出に戻ります。</p>, run: async () => { setList(list.filter((x) => x.id !== f.id)); setSel(null); setDirty(true); } })}>この演出を削除</button>}
+          {f.acquisition !== 'default' && !f.anim && <button class="adm-btn sm red" onClick={() => confirmOp({ title: `「${f.name}」を削除`, danger: true, lines: <p>保存するまで反映されません。装備中のプレイヤーは標準演出に戻ります。</p>, run: async () => { setList(list.filter((x) => x.id !== f.id)); setSel(null); setDirty(true); } })}>この演出を削除</button>}
         </div>}
       </div>
     </Panel>

@@ -39,7 +39,9 @@ export function ActionFxScreen() {
   const inCat = (c: FxCategory) => list.filter((f) => f.category === c).sort((a, b) => (a.acquisition === 'default' ? -1 : b.acquisition === 'default' ? 1 : RAR.indexOf(a.rarity) - RAR.indexOf(b.rarity)));
   const gachaTotal = list.filter((f) => f.acquisition === 'gacha');
   const poolOf = (f: FxDef) => f.pool ?? 'actionfx';
-  const bannerItems = gachaTotal.filter((f) => poolOf(f) === banner.pool);
+  // 排出対象はサーバーが返すガチャの提供一覧を優先（排出対象を個別指定したガチャ・管理者作成の麻雀演出を含む, D-071）
+  const listed = new Set<string>((banner.items ?? []).map((it: any) => it.itemId));
+  const bannerItems = listed.size ? gachaTotal.filter((f) => listed.has(f.id)) : gachaTotal.filter((f) => poolOf(f) === banner.pool && f.published !== false);
   const bannerOwned = bannerItems.filter((f) => owned.has(f.id)).length;
   const perCat = Math.round(bannerItems.length / Math.max(1, new Set(bannerItems.map((f) => f.category)).size));
   const pity = st.pools?.[banner.pool] ?? { sinceLr: 0, sinceUr: 0 };

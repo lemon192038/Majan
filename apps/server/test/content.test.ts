@@ -313,7 +313,11 @@ describe('麻雀演出のアイテム化（D-070）', () => {
     const fxId = `fx_anim_${a.id.slice(3)}`;
     // 下書きはアイテムにならない
     expect((await api('/api/catalog')).data.actionFx.items.some((f: any) => f.id === fxId)).toBe(false);
+    const total0 = (await api('/api/admin/dashboard', { token: sup.token })).data.actionFx.total;
     await api(`/api/admin/animations/${a.id}/status`, { token: sup.token, body: { status: 'published' } });
+    // 公開した時点で演出として数えられ、管理画面の演出一覧に出る（D-071）
+    expect((await api('/api/admin/dashboard', { token: sup.token })).data.actionFx.total).toBe(total0 + 1);
+    expect((await api('/api/admin/actionfx', { token: sup.token })).data.items.find((f: any) => f.id === fxId)).toMatchObject({ category: 'pon', rarity: 'SSR', anim: a.id });
     let cat = (await api('/api/catalog')).data;
     expect(cat.actionFx.items.find((f: any) => f.id === fxId)).toMatchObject({ name: 'ポン雷鳴', category: 'pon', rarity: 'SSR', icon: '⚡', anim: a.id, published: true });
     expect(cat.animations.some((x: any) => x.id === a.id)).toBe(true);
