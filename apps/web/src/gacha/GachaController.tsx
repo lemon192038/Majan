@@ -13,7 +13,8 @@ import { StickView } from '../actionfx/StickView';
 import { Particles } from './particles';
 import { PullRequest, PullResponse, Quality, RANK, Rarity, RevealItem } from './types';
 import { AnimPlayer, type AnimDef } from '../anim/AnimPlayer';
-import { gachaAnims } from './customAnims';
+import { GACHA_ANIM_MAX, gachaAnims } from './customAnims';
+import { preloadAnimVideos } from '../anim/videoCache';
 
 /** 演出品質の決定（設定 > 自動判定）。「演出を減らす」が ON なら low */
 export function resolveQuality(): Quality {
@@ -71,12 +72,12 @@ function FxReveal(p: { it: RevealItem }) {
 }
 
 /** 管理者作成アニメーションの再生（開始・登場・結果前）。アイテムの登場ではレアリティと名前を重ねる */
-function CustomStep(p: { anim: AnimDef; it: RevealItem | null }) {
+function CustomStep(p: { anim: AnimDef; it: RevealItem | null; onDone: () => void }) {
   const vol = (settings.value as any).volume ?? 0.6;
   const r = p.it?.rarity;
   return (
     <div class={`g-custom ${r ? `mv-r-${r}` : ''}`} style={r ? rarityVars(r) as any : undefined}>
-      <AnimPlayer anim={p.anim} sound={vol > 0} volume={vol} class="g-custom-stage" />
+      <AnimPlayer anim={p.anim} sound={vol > 0} volume={vol} maxMs={GACHA_ANIM_MAX} onDone={p.onDone} class="g-custom-stage" />
       {p.it && <div class="mv-plate">
         <div class="mv-stars">{'★'.repeat(STARS[p.it.rarity])}</div>
         <div class="mv-rar">{p.it.rarity}</div>
@@ -168,6 +169,8 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
       const ga = gachaAnims(p.cat, p.req.bannerId);
       const pl = buildPlan(its, p.req.key, { start: ga.start, result: ga.result, item: ga.item });
       animsRef.current = new Map(((p.cat?.animations ?? []) as AnimDef[]).map((a) => [a.id ?? '', a]));
+      // 動画を含む演出は結果確定時点で先読みを始める（D-077）
+      void preloadAnimVideos(pl.steps.filter((x) => x.k === 'custom').map((x) => animsRef.current.get((x as any).id)), 60000);
       itemsRef.current = its; planRef.current = pl;
       setArt(a); setItems(its); setRecovered(!!r.recovered); setPlan(pl);
       p.onSettled?.(r);
@@ -182,6 +185,8 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
     try { if (canvas.current) fx.current = new Particles(canvas.current, quality); } catch { fx.current = null; }
     const onResize = () => fx.current?.resize();
     window.addEventListener('resize', onResize);
+    // 開始・結果前の演出は抽選の通信と並行して先読み（D-077）
+    { const ga = gachaAnims(p.cat, p.req.bannerId); void preloadAnimVideos([ga.start, ga.result], 60000); }
     void run();
     return () => {
       document.body.classList.remove('gacha-open');
@@ -197,6 +202,10 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
     if (hold.current) { hold.current = false; setIdx(PRE.length); }
   }, [plan]);
 
+  const nextStep = () => {
+    if (!planRef.current && idx >= PRE.length - 1) { hold.current = true; return; }
+    setIdx((i) => Math.min(i + 1, resultIdx() >= 0 ? resultIdx() : PRE.length - 1));
+  };
   // ステップ開始時の演出（idx の変化時だけ実行＝二重再生しない）
   useEffect(() => {
     const pl = planRef.current, its = itemsRef.current, P = fx.current;
@@ -254,13 +263,10 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
         GachaResultManager.clear();
         break;
     }
-    // 自動進行
+    // 自動進行（管理者作成アニメーションは再生終了で進む＝動画の読み込み待ちで途中に切れない。安全のため上限あり）
     if (s.k === 'result') return;
     const ms = pl ? stepMs(s, pl, its, quality) : stepMs(s, { promote: false, confirm: null, hidden: null } as any, its, quality);
-    later(ms, () => {
-      if (!planRef.current && idx >= PRE.length - 1) { hold.current = true; return; }
-      setIdx((i) => Math.min(i + 1, resultIdx() >= 0 ? resultIdx() : PRE.length - 1));
-    });
+    later(s.k === 'custom' ? ms + 20000 : ms, nextStep);
   }, [idx, epoch]);
 
   const close = () => { clearTimers(); audio.stopAll(); p.onClose(); };
@@ -304,7 +310,7 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
             </div>
           ))}</div>
         )}
-        {step.k === 'custom' && animsRef.current.get(step.id) && <CustomStep key={idx} anim={animsRef.current.get(step.id)!} it={step.i !== undefined ? items[step.i] : null} />}
+        {step.k === 'custom' && animsRef.current.get(step.id) && <CustomStep key={idx} anim={animsRef.current.get(step.id)!} it={step.i !== undefined ? items[step.i] : null} onDone={nextStep} />}
         {step.k === 'movie' && (items[(step as any).i].kind === 'actionfx'
           ? <FxReveal it={items[(step as any).i]} />
           : <Movie it={items[(step as any).i]} art={!!art.get(items[(step as any).i].charId)} cat={p.cat} />)}

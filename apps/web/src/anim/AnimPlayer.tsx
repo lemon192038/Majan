@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { acquireVideoSrc, animVideoIds, preloadAnimVideos } from './videoCache';
 
 /**
  * 管理者が作成したアニメーション（D-061）の共通プレイヤー。管理画面のプレビューとゲーム内の両方で使う。
@@ -57,13 +58,25 @@ export function layerState(l: AnimLayer, t: number) {
   return { a: Math.max(0, Math.min(1, a)), x: l.x + ox, y: l.y + oy, scale, rot, p };
 }
 
-/** 動画素材（D-073）。プレイヤーの時刻 t に合わせて再生位置を同期（一時停止・シーク対応）。iOS は音付き自動再生を拒否する場合があるため、失敗時は消音で再生 */
-function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boolean; volume: number; style: Record<string, string> }) {
+/** 再生待ちの判定に使う動画の状態（D-077） */
+export interface VidState { v: HTMLVideoElement; busy: () => boolean }
+/**
+ * 動画素材（D-073）。プレイヤーの時刻 t に合わせて再生位置を同期（一時停止・シーク対応）。iOS は音付き自動再生を拒否する場合があるため、失敗時は消音で再生。
+ * D-077: 先読み済みの Blob URL で再生し、映像が用意できるまでは非表示（黒画面を出さない）。出番の1.5秒前に消音で一瞬再生して準備（つなぎ目の引っかかり対策）。
+ * 再生できる状態になるまでプレイヤー全体の時刻を止めてもらう（reg で通知）。
+ */
+function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boolean; volume: number; style: Record<string, string>; reg?: (id: string, s: VidState | null) => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   const lastSeek = useRef(0);
   /** play() の開始待ち（音付きは開始に時間がかかる。その間に毎フレーム play()/シークを繰り返すとカクつく） */
   const starting = useRef(false);
+  const primed = useRef(false);
+  const priming = useRef(false);
+  const [shown, setShown] = useState(false);
   const { l } = p;
+  const src = useMemo(() => acquireVideoSrc(l.asset ?? ''), [l.asset]);
+  useEffect(() => () => src.release(), [src]);
+  const muted = !p.sound || l.volume === 0;
   const active = !l.hidden && p.t >= l.start && p.t <= l.end;
   useEffect(() => {
     const v = ref.current;
@@ -73,14 +86,23 @@ function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boole
     const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : null;
     const local = Math.max(0, (p.t - l.start) / 1000);
     const target = d ? (l.loop ? local % d : Math.min(local, d)) : local;
-    if (!active || !p.playing) {
+    const live = active && p.playing;
+    p.reg?.(l.id, live ? { v, busy: () => starting.current || priming.current } : null);
+    if (!live) {
+      // 出番の直前（1.5秒前）に消音で一瞬再生して、デコーダーと最初の映像を準備しておく
+      if (p.playing && !l.hidden && !primed.current && p.t < l.start && p.t >= l.start - 1500) {
+        primed.current = true; priming.current = true; v.muted = true;
+        v.play().then(() => v.pause(), () => {}).finally(() => { try { v.currentTime = 0; } catch { /* 読込中 */ } v.muted = muted; priming.current = false; });
+        return;
+      }
+      if (priming.current) return;
       if (!v.paused) v.pause();
       if (active && Math.abs(v.currentTime - target) > 0.05) { try { v.currentTime = target; } catch { /* メタデータ未読込 */ } }
       return;
     }
     // 再生中の位置合わせは大きくずれた時だけ（音付き再生は開始が遅れやすく、小さなずれで毎回シークすると音と映像がカクつく）。
     // 読み込み中はシークしない（さらに遅れるため）。直前のシークから1.5秒は様子を見る
-    if (starting.current) return;
+    if (starting.current || priming.current) return;
     const now = performance.now();
     const diff = Math.abs(v.currentTime - target);
     const drift = d && l.loop ? Math.min(diff, d - diff) : diff; // 繰り返し再生の継ぎ目はずれとみなさない
@@ -88,14 +110,18 @@ function VideoLayer(p: { l: AnimLayer; t: number; playing: boolean; sound: boole
     else if (drift > 1.2 && v.readyState >= 3 && !v.seeking && now - lastSeek.current > 1500) { try { v.currentTime = target; lastSeek.current = now; } catch { /* 読込中 */ } }
     if (v.paused && !(d && !l.loop && local >= d)) {
       starting.current = true;
+      v.muted = muted;
       v.play().catch((e) => { if ((e as DOMException)?.name !== 'NotAllowedError') return; v.muted = true; return v.play().catch(() => {}); }).finally(() => { starting.current = false; });
     }
   }, [p.t, p.playing, active]);
-  useEffect(() => () => ref.current?.pause(), []);
-  return <video ref={ref} class="ap-layer ap-img ap-video" src={assetUrl(l.asset)} muted={!p.sound || l.volume === 0} playsInline preload="auto" loop={!!l.loop} disablePictureInPicture style={{ ...p.style, width: `${l.w}%` }} />;
+  useEffect(() => () => { ref.current?.pause(); p.reg?.(l.id, null); }, []);
+  const show = () => { if ((ref.current?.readyState ?? 0) >= 2) setShown(true); };
+  return <video ref={ref} class="ap-layer ap-img ap-video" src={src.src} muted={muted} playsInline preload="auto" loop={!!l.loop} disablePictureInPicture
+    onLoadedData={show} onSeeked={show} onPlaying={show} onCanPlay={show}
+    style={{ ...p.style, width: `${l.w}%`, ...(shown ? {} : { opacity: '0' }) }} />;
 }
 
-function Layer(p: { l: AnimLayer; t: number; playing?: boolean; sound?: boolean; volume?: number }) {
+function Layer(p: { l: AnimLayer; t: number; playing?: boolean; sound?: boolean; volume?: number; reg?: (id: string, s: VidState | null) => void }) {
   const { l } = p;
   const s = layerState(l, p.t);
   const style: Record<string, string> = {
@@ -104,7 +130,7 @@ function Layer(p: { l: AnimLayer; t: number; playing?: boolean; sound?: boolean;
     transform: `translate(-50%, -50%) scale(${s?.scale ?? 1}) rotate(${s?.rot ?? 0}deg)`,
   };
   if (l.glow) style.filter = `drop-shadow(0 0 ${l.glowSize}px ${l.glow}) drop-shadow(0 0 ${Math.round(l.glowSize / 2)}px ${l.glow})`;
-  if (l.type === 'video') return <VideoLayer l={l} t={p.t} playing={p.playing ?? true} sound={!!p.sound} volume={p.volume ?? 1} style={style} />;
+  if (l.type === 'video') return <VideoLayer l={l} t={p.t} playing={p.playing ?? true} sound={!!p.sound} volume={p.volume ?? 1} style={style} reg={p.reg} />;
   if (l.type === 'image') return <img class="ap-layer ap-img" src={assetUrl(l.asset)} alt="" draggable={false} style={{ ...style, width: `${l.w}%` }} />;
   if (l.type === 'text') return <div class="ap-layer ap-text" style={{ ...style, color: l.color, fontSize: `${l.w / 5}cqw` }}>{l.text}</div>;
   if (l.type === 'effect') return <div class={`ap-layer ap-fx fx-${l.effect}`} style={{ ...style, left: '50%', top: '50%', width: '100%', height: '100%', '--c': l.color, '--p': String(s?.p ?? 0) } as any} />;
@@ -116,11 +142,19 @@ export interface PlayerControl { playing: boolean; seek?: { t: number; k: number
  * プレイヤー本体。control を渡すと外部から再生/一時停止/シークを操作でき、onTime で現在時刻を通知する。
  * 渡さない場合は自動再生（loop 指定で繰り返し）。
  */
-export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: boolean; sound?: boolean; volume?: number; onTime?: (t: number) => void; onDone?: () => void; class?: string }) {
+export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: boolean; sound?: boolean; volume?: number; onTime?: (t: number) => void; onDone?: () => void; class?: string; maxMs?: number }) {
   const [t, setT] = useState(0);
+  // D-077: 動画は再生前に先読みする（読み込み中は「読み込み中」表示。最大10秒で打ち切り、残りは通常配信）
+  const hasVideo = useMemo(() => animVideoIds([p.anim]).length > 0, [p.anim]);
+  const [loaded, setLoaded] = useState(!hasVideo);
+  useEffect(() => { if (!hasVideo) { setLoaded(true); return; } let on = true; void preloadAnimVideos([p.anim]).then(() => on && setLoaded(true)); return () => { on = false; }; }, [p.anim]);
+  /** 再生中の動画（まだ再生できない動画があれば全体の時刻を止めて同期を保つ。1本につき最大8秒） */
+  const vids = useRef(new Map<string, VidState>());
+  const stall = useRef(0);
+  const reg = (id: string, st: VidState | null) => { if (st) vids.current.set(id, st); else vids.current.delete(id); };
   const ref = useRef({ t: 0, last: 0, raf: 0, played: new Set<string>(), bgm: null as HTMLAudioElement | null, audios: [] as HTMLAudioElement[] });
-  const playing = p.control ? p.control.playing : true;
-  const dur = Math.max(1, p.anim.dur);
+  const playing = (p.control ? p.control.playing : true) && loaded;
+  const dur = Math.max(1, Math.min(p.anim.dur, p.maxMs ?? Infinity));
 
   const stopAudio = () => { const r = ref.current; r.bgm?.pause(); r.bgm = null; r.audios.forEach((a) => a.pause()); r.audios = []; };
   const sounds = (from: number, to: number) => {
@@ -148,6 +182,9 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
     if (r.t >= dur) { r.t = 0; r.played.clear(); }
     r.last = performance.now();
     const tick = (now: number) => {
+      const waiting = [...vids.current.values()].some((x) => x.busy() || (x.v.readyState < 3 && !x.v.ended && !x.v.error));
+      if (waiting && stall.current < 8000) { stall.current += now - r.last; r.last = now; r.raf = requestAnimationFrame(tick); return; }
+      if (!waiting) stall.current = 0;
       const prev = r.t;
       r.t = Math.min(dur, r.t + (now - r.last));
       r.last = now;
@@ -167,9 +204,10 @@ export function AnimPlayer(p: { anim: AnimDef; control?: PlayerControl; loop?: b
   const sh = p.anim.shake > 0 && t < Math.min(dur, 600) ? `translate(${Math.sin(t / 17) * p.anim.shake * 0.15}%, ${Math.cos(t / 21) * p.anim.shake * 0.15}%)` : undefined;
   return (
     <div class={`ap-stage ${p.class ?? ''}`} style={{ background: p.anim.bgColor }} role="img" aria-label={p.anim.name}>
+      {!loaded && <div class="ap-loading" role="status">読み込み中…</div>}
       <div class="ap-cam" style={{ transform: sh }}>
         {p.anim.bg && <img class="ap-bg" src={assetUrl(p.anim.bg)} alt="" draggable={false} />}
-        {p.anim.layers.map((l) => <Layer key={l.id} l={l} t={t} playing={playing} sound={p.sound} volume={p.volume} />)}
+        {loaded && p.anim.layers.map((l) => <Layer key={l.id} l={l} t={t} playing={playing} sound={p.sound} volume={p.volume} reg={reg} />)}
       </div>
     </div>
   );
