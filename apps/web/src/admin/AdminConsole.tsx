@@ -1,6 +1,6 @@
 import { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { api, catalog, me, showToast } from '../api';
+import { api, catalog, me, showToast, logout } from '../api';
 import { go } from '../nav';
 import { ActionFxPlayer, FxIcon } from '../actionfx/ActionFxPlayer';
 import { StickView } from '../actionfx/StickView';
@@ -97,6 +97,7 @@ export function AdminConsole(p: { section?: string; id?: string }) {
         <span class={`adm-role r-${who.role}`}>{who.roleName}</span>
         <span class="adm-sp" /><span class="adm-muted">{who.name}</span>
         <button class="adm-btn sm" onClick={() => go('/home')}>ゲームへ戻る</button>
+        <button class="adm-btn sm" onClick={() => void logout()}>ログアウト</button>
       </header>
       <nav class={`adm-nav ${menu ? 'open' : ''}`}>
         {items.map((m) => <button class={m.k === sec ? 'on' : ''} onClick={() => { setMenu(false); go(`/admin/${m.k}`); }}><span>{m.icon}</span>{m.label}</button>)}

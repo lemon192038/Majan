@@ -90,6 +90,16 @@ export function connectWs() {
   };
 }
 
+/** ログアウト: サーバーのセッションを破棄し、端末のトークン・接続を消してログイン画面へ。通信失敗でも端末側は必ず消す */
+export async function logout() {
+  if (!confirm('ログアウトしますか？')) return;
+  try { if (token.value) await api('/api/auth/logout', {}); } catch { /* 端末側の破棄は続行 */ }
+  watching = null; pending = [];
+  setToken(null); me.value = null;
+  ws?.close(); ws = null;
+  location.hash = '/home';
+}
+
 export function wsSend(m: any) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
   else { if (m.t !== 'act') pending.push(m); connectWs(); }

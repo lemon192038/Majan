@@ -1000,3 +1000,4 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .an-item { font-size: 12px; }
 .afx-anim { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
 .afx-anim .ap-stage { width: 100%; max-height: 100%; }
+.side .side-logout { color: #ff9a9a; margin-top: 8px; border-top: 1px solid #2a2f6a; border-radius: 0; }

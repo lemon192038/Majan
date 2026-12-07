@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import './styles.css';
-import { applySettings, connectWs, loadCatalog, me, onWs, refreshMe, toast, token, catalog, showToast } from './api';
+import { applySettings, connectWs, loadCatalog, me, onWs, refreshMe, toast, token, catalog, showToast, logout } from './api';
 import { Login } from './screens/Login';
 import { Home } from './screens/Home';
 import { Play, RoomScreen } from './screens/Play';
@@ -83,6 +83,7 @@ function Shell() {
             <div class="logo" style={{ padding: 12 }}>MAHJONG CHRONICLE</div>
             {MENU.map(([t, l]) => <button class={r === t ? 'on' : ''} onClick={() => { setSide(false); go(t); }}>{l}</button>)}
             {m?.staff && <button class="adm-link" onClick={() => { setSide(false); go('/admin'); }}>🛡 管理コンソール</button>}
+            <button class="side-logout" onClick={() => { setSide(false); void logout(); }}>ログアウト</button>
           </div>
         </div>
       )}

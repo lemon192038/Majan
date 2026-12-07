@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api, call, catalog, saveSettings, settings, showToast } from '../api';
+import { api, call, catalog, saveSettings, settings, showToast, me, logout } from '../api';
 import { go } from '../nav';
 import { Seg, fmtDate } from '../components/ui';
 
@@ -9,6 +9,7 @@ export function Settings() {
   const toggle = (k: 'reduceMotion' | 'confirmRiichi' | 'showStamps' | 'assistButton') => <Seg value={s[k] ? 1 : 0} options={[[1, 'ON'], [0, 'OFF']]} onChange={(v) => saveSettings({ [k]: v === 1 })} />;
   return (
     <div class="page">
+      <div class="panel row" style={{ gap: '8px' }}><span style={{ flex: 1 }}>ログイン中: <b>{me.value?.account?.display_name ?? ''}</b></span><button class="btn danger" onClick={() => void logout()}>ログアウト</button></div>
       <div class="panel"><h2>表示</h2>
         {row('文字サイズ', <Seg value={s.fontScale} options={[[0.9, '小'], [1, '標準'], [1.15, '大'], [1.3, '特大']]} onChange={(v) => saveSettings({ fontScale: v })} />)}
         {row('演出を減らす', toggle('reduceMotion'))}
