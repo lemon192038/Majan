@@ -140,6 +140,9 @@ describe('アニメーション制作（D-061）', () => {
     // 不正値
     expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, name: '' } })).status).toBe(400);
     expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, dur: 99999 } })).status).toBe(400);
+    // 最大60秒（D-078）
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, dur: 60001 } })).status).toBe(400);
+    expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, dur: 60000, layers: [{ type: 'image', asset: img, start: 30000, end: 60000 }] } })).data.dur).toBe(60000);
     expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'image', asset: img, start: 500, end: 400 }] } })).status).toBe(400);
     expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'image', asset: img, start: 0, end: 500, fadeIn: 400, fadeOut: 400 }] } })).status).toBe(400);
     expect((await api('/api/admin/animations', { token: sup.token, body: { ...body, layers: [{ type: 'sound', asset: img, start: 0 }] } })).status).toBe(400); // 画像を効果音に

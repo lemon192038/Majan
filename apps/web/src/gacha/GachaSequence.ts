@@ -1,5 +1,6 @@
 import { RANK, Rarity, BY_RANK, RevealItem, Quality } from './types';
 import { RARITY_FX, maxRarity, needsMovieInTen } from './RarityEffectManager';
+import { GACHA_ANIM_MAX } from './customAnims';
 
 /**
  * 抽選結果（確定済み）から演出の流れを組み立てる。
@@ -81,7 +82,7 @@ export function stepMs(step: Step, plan: Plan, items: RevealItem[], q: Quality):
     case 'burst': return 650 * k;
     case 'movie': return RARITY_FX[items[step.i].rarity].movieMs * (q === 'low' ? 0.8 : 1);
     case 'flip': return (RANK[items[step.i].rarity] >= RANK.SSR ? 900 : RANK[items[step.i].rarity] >= RANK.SR ? 560 : 340) * k;
-    case 'custom': return Math.min(step.dur, 12000);
+    case 'custom': return Math.min(step.dur, GACHA_ANIM_MAX);
     case 'result': return 0;
   }
 }

@@ -55,7 +55,8 @@ export interface AnimRow extends AnimData { id: string; status: AnimStatus; vers
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 const ASSET = /^a_[0-9a-f]{24}$/;
 const MAX_LAYERS = 40;
-const MAX_DUR = 30000;
+/** アニメーションの最大長（D-078: ガチャ演出を一括で最大60秒表示できるよう 30秒→60秒） */
+const MAX_DUR = 60000;
 
 /** 種類が未保存の旧データは、自動挿入ONなら麻雀演出、それ以外はガチャ演出とみなす。麻雀演出でアイテム設定が無ければ自動挿入の対象アクションから決める */
 const withKind = (d: any) => {

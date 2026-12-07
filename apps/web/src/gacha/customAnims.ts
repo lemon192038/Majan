@@ -7,7 +7,7 @@ import type { RevealItem } from './types';
  */
 export interface GachaAnims { start: AnimDef | null; result: AnimDef | null; item: (it: RevealItem) => AnimDef | null }
 /** ガチャ内の最大再生時間（ms）。長すぎる設定でも進行が止まらないようにする */
-export const GACHA_ANIM_MAX = 12000;
+export const GACHA_ANIM_MAX = 60000;
 
 export function gachaAnims(cat: any, bannerId: string): GachaAnims {
   const list: AnimDef[] = cat?.animations ?? [];

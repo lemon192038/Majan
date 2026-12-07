@@ -318,7 +318,7 @@ function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: 
           <h4>基本情報</h4>
           <div class="adm-form">
             <label>アニメーション名（必須）<input value={a.name} maxLength={40} onInput={(e) => set('name', (e.target as HTMLInputElement).value)} /></label>
-            <Num label="全体の長さ" unit="ms" v={a.dur} min={300} max={30000} step={100} on={(n) => set('dur', n)} />
+            <Num label="全体の長さ" unit="ms" v={a.dur} min={300} max={60000} step={100} on={(n) => set('dur', n)} />
             <label>背景色<input type="color" disabled={a.bgColor === '#00000000'} value={a.bgColor.length === 7 ? a.bgColor : '#000000'} onInput={(e) => set('bgColor', (e.target as HTMLInputElement).value)} /></label>
             <label class="adm-chk"><input type="checkbox" checked={a.bgColor === '#00000000'} onChange={(e) => set('bgColor', (e.target as HTMLInputElement).checked ? '#00000000' : '#000000', true)} />背景を透明にする（対局画面に重ねて表示）</label>
             <Num label="画面揺れ（冒頭）" unit="0〜40" v={a.shake} min={0} max={40} on={(n) => set('shake', n)} />
