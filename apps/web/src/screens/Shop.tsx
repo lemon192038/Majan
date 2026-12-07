@@ -70,7 +70,7 @@ export function Shop() {
       {tab === 'shop' && (
         <>
           <div class="panel"><h2>キャラクター（直接交換）</h2><div class="grid">
-            {cat.characters.map((c: any) => <div><Chara id={c.id} h={120} locked={!owns('character', c.id)} />
+            {cat.characters.filter((c: any) => c.releaseStatus !== 'hidden' || owns('character', c.id)).map((c: any) => <div><Chara id={c.id} h={120} locked={!owns('character', c.id)} />
               {owns('character', c.id) ? <span class="chip ok">所持</span> : <button class="btn small" onClick={() => buy('character', c.id, cat.prices.character[c.rarity], c.name)}>{cat.prices.character[c.rarity].toLocaleString()} CC</button>}</div>)}
           </div></div>
           <div class="panel"><h2>衣装</h2><div class="grid">
@@ -89,7 +89,7 @@ export function Shop() {
       {tab === 'exchange' && (
         <div class="panel"><h2>交換所（重複交換ポイント）</h2>
           <p class="muted">ガチャで重複したキャラクター・衣装は交換ポイントに変換されます（N100 / R200 / SR400 / SSR800 / UR1500 / LR2500）。</p>
-          <div class="grid">{cat.characters.filter((c: any) => !owns('character', c.id)).map((c: any) => <div><Chara id={c.id} h={120} />
+          <div class="grid">{cat.characters.filter((c: any) => !owns('character', c.id) && c.releaseStatus !== 'hidden').map((c: any) => <div><Chara id={c.id} h={120} />
             <button class="btn small" disabled={inv.ep < cat.prices.exchange[c.rarity]} onClick={() => setConfirm({ label: `${c.name} を交換P ${cat.prices.exchange[c.rarity]} で交換しますか？`, run: async () => { if (await call(api('/api/exchange', { characterId: c.id }))) { showToast('交換しました'); void reload(); } } })}>{cat.prices.exchange[c.rarity]} P</button></div>)}</div>
         </div>
       )}

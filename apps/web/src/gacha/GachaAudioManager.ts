@@ -1,3 +1,4 @@
+import { registerAudio } from '../audioSession';
 import { settings } from '../api';
 import { RARITY_FX } from './RarityEffectManager';
 import { Rarity } from './types';
@@ -16,7 +17,7 @@ class AudioMgr {
   /** ユーザー操作（ボタン押下）内で呼ぶ: iPad Safari の自動再生制限を解除 */
   unlock() {
     try {
-      this.ctx ??= new (window.AudioContext || (window as any).webkitAudioContext)();
+      this.ctx ??= registerAudio(new (window.AudioContext || (window as any).webkitAudioContext)());
       if (this.ctx.state === 'suspended') void this.ctx.resume();
       if (!this.master) {
         this.master = this.ctx.createGain();

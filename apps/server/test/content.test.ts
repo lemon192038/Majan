@@ -105,6 +105,14 @@ describe('コンテンツ制作（D-060）', () => {
     const after = (await api('/api/catalog')).data;
     expect(after.characters.find((x: { id: string }) => x.id === id)).toMatchObject({ releaseStatus: 'hidden', acquisition: 'event' });
     expect(after.banners.find((b: { id: string }) => b.id === 'standard').items.some((x: { itemId: string }) => x.itemId === id)).toBe(false);
+    // 非公開キャラは交換P・CCで入手できない（D-081）
+    const v = await user('hiddenbuyer');
+    await post(app.db, v.account.id, 'EP', 100000, 'test', null, null);
+    expect((await api('/api/exchange', { token: v.token, body: { characterId: id } })).status).toBe(404);
+    expect((await api('/api/shop/buy', { token: v.token, body: { itemType: 'character', itemId: id, idempotencyKey: 'k-hidden' } })).status).toBe(404);
+    // 公開に戻すと交換できる
+    expect((await api(`/api/admin/characters/${id}/status`, { token: sup.token, body: { status: 'published' } })).status).toBe(200);
+    expect((await api('/api/exchange', { token: v.token, body: { characterId: id } })).status).toBe(200);
   });
 
   it('レアリティ: 追加・編集でき、初期レアリティと使用中のものは削除不可', async () => {
@@ -198,7 +206,7 @@ describe('アニメーション制作（D-061）', () => {
   });
 });
 
-import { pickWeighted } from '../src/economy.js';
+import { pickWeighted, post } from '../src/economy.js';
 describe('ガチャ制作（D-065）', () => {
   let sup: Awaited<ReturnType<typeof user>>;
   let original: any[] = [];

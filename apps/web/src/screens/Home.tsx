@@ -8,8 +8,9 @@ const LINES = ['今日も一局、よろしくね！', 'リーチ！…なんて
 export function Home() {
   const m = me.value;
   const p = m.profile;
-  const favs: string[] = p.favorite_ids.length ? p.favorite_ids : [p.main_character_id];
-  const [idx, setIdx] = useState(Math.max(0, favs.indexOf(p.main_character_id)));
+  // ホームは最初にメインキャラクター（コレクションの「メインに設定」）を表示し、お気に入りはその後に切り替えて表示
+  const favs: string[] = [p.main_character_id, ...p.favorite_ids.filter((x: string) => x !== p.main_character_id)];
+  const [idx, setIdx] = useState(0);
   const [line, setLine] = useState<string | null>(null);
   const [missions, setMissions] = useState<any[]>([]);
   const [news, setNews] = useState<any[]>([]);

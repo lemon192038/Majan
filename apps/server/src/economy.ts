@@ -211,7 +211,8 @@ export function bannerRates(b: RuntimeBanner) {
 // ---------------- ショップ・交換 ----------------
 
 export function shopPrice(type: string, id: string): number | null {
-  if (type === 'character') { const c = CHARACTERS.find((x) => x.id === id); return c ? CHARACTER_PRICE[c.rarity] : null; }
+  // 非公開（hidden）のキャラは所持者の表示用にカタログへ残るだけで、購入・交換はできない（D-081）
+  if (type === 'character') { const c = CHARACTERS.find((x) => x.id === id && x.releaseStatus !== 'hidden'); return c ? CHARACTER_PRICE[c.rarity] : null; }
   if (type === 'costume') { const c = COSTUMES.find((x) => x.id === id && x.acquisition !== 'default' && x.acquisition !== 'login'); return c ? COSTUME_PRICE[c.rarity] : null; }
   const c = COSMETICS.find((x) => x.id === id && x.type === type && !x.initial);
   return c ? c.price : null;
@@ -233,7 +234,7 @@ export async function shopBuy(db: DB, accountId: number, type: string, id: strin
 }
 
 export async function exchangeCharacter(db: DB, accountId: number, characterId: string) {
-  const c = CHARACTERS.find((x) => x.id === characterId);
+  const c = CHARACTERS.find((x) => x.id === characterId && x.releaseStatus !== 'hidden');
   if (!c) throw err(404, 'not_found', MSG.notFound);
   return tx(db, async () => {
     if (await ownsItem(db, accountId, 'character', c.id)) throw err(409, 'owned', 'すでに所持しています。');

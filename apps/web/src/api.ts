@@ -1,3 +1,4 @@
+import { registerAudio } from './audioSession';
 import { signal } from '@preact/signals';
 
 export const token = signal<string | null>(localStorage.getItem('mc_token'));
@@ -150,7 +151,8 @@ export function sfx(kind: 'tap' | 'discard' | 'call' | 'win') {
   const v = settings.value.volume;
   if (v <= 0) return;
   try {
-    actx ??= new AudioContext();
+    actx ??= registerAudio(new AudioContext());
+    if (actx.state !== 'running') void actx.resume().catch(() => {});
     const o = actx.createOscillator(), g = actx.createGain();
     const f = { tap: 660, discard: 330, call: 520, win: 880 }[kind];
     o.frequency.value = f; o.type = kind === 'win' ? 'triangle' : 'sine';

@@ -1,3 +1,4 @@
+import { registerAudio, resumeAudio } from '../audioSession';
 import { blobOf } from './videoCache';
 
 /**
@@ -9,19 +10,14 @@ import { blobOf } from './videoCache';
 let ctx: AudioContext | null = null;
 export function audioCtx(): AudioContext | null {
   if (ctx) return ctx;
-  try { const C = window.AudioContext || (window as any).webkitAudioContext; ctx = C ? new C() : null; } catch { ctx = null; }
+  try { const C = window.AudioContext || (window as any).webkitAudioContext; ctx = C ? registerAudio(new C()) : null; } catch { ctx = null; }
   return ctx;
 }
 /** 音を出せる状態か（タップで有効化済み） */
 export const audioReady = () => !!ctx && ctx.state === 'running';
-function unlock() {
-  const c = audioCtx();
-  if (!c) return;
-  if (c.state !== 'running') void c.resume().catch(() => {});
-  try { const b = c.createBuffer(1, 1, 22050); const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } catch { /* 無音 */ }
-}
+// 最初の操作で作成（再開はすべて audioSession の共通処理が行う）
 if (typeof window !== 'undefined') {
-  const on = () => { unlock(); if (audioReady()) for (const e of ['pointerdown', 'touchend', 'click', 'keydown']) window.removeEventListener(e, on, true); };
+  const on = () => { audioCtx(); resumeAudio(); for (const e of ['pointerdown', 'touchend', 'click', 'keydown']) window.removeEventListener(e, on, true); };
   for (const e of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(e, on, true);
 }
 
