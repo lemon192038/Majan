@@ -30,11 +30,13 @@ function r2Store(bucket: R2Bucket): BlobStore {
 
 /** エントリ: 静的ファイルは Assets、API と WebSocket は単一の Hub Durable Object へ中継 */
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {
       // DB（Supabase ソウル）に近いアジア太平洋に配置。旧 'hub'（米国に作成済み）は使わない
       const stub = env.HUB.get(env.HUB.idFromName('hub-apac'), { locationHint: 'apac' });
+      // 素材（画像・動画）の部分取得はエッジ側で切り出す（iPad Safari の動画再生に必須, D-073）。Hub には常に全体を要求
+      if (req.method === 'GET' && url.pathname.startsWith('/api/assets/')) return await serveAsset(req, stub, ctx);
       const r = await stub.fetch(req);
       if (r.webSocket) return r;
       const out = new Response(r.body, r);
@@ -44,6 +46,34 @@ export default {
     return env.ASSETS.fetch(req);
   },
 } satisfies ExportedHandler<Env>;
+
+/** 素材配信: エッジのキャッシュ（不変ID・immutable）を優先し、Range 指定は全体から切り出して 206 を返す */
+async function serveAsset(req: Request, stub: DurableObjectStub, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(req.url);
+  const key = new Request(url.toString(), { method: 'GET' });
+  const cache = caches.default;
+  let full = await cache.match(key);
+  if (!full) {
+    const h = new Headers(req.headers); h.delete('range'); h.delete('if-range');
+    full = await stub.fetch(new Request(url.toString(), { method: 'GET', headers: h }));
+    if (full.status === 200) ctx.waitUntil(cache.put(key, full.clone()).catch(() => {}));
+  }
+  if (full.status !== 200) return full;
+  const range = req.headers.get('range');
+  const headers = new Headers(full.headers);
+  headers.set('accept-ranges', 'bytes');
+  headers.set('x-edge-colo', String((req as any).cf?.colo ?? '?'));
+  const m = range?.match(/^bytes=(\d*)-(\d*)$/);
+  if (!range || !m || (!m[1] && !m[2])) return new Response(full.body, { status: 200, headers });
+  const bytes = new Uint8Array(await full.arrayBuffer());
+  const size = bytes.length;
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (start >= size || start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes' } });
+  headers.set('content-range', `bytes ${start}-${end}/${size}`);
+  headers.set('content-length', String(end - start + 1));
+  return new Response(bytes.slice(start, end + 1), { status: 206, headers });
+}
 
 /** 対局ルーム・WebSocket 接続・マッチングを保持するサーバー権威のハブ */
 export class Hub extends DurableObject<Env> {
