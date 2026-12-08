@@ -161,14 +161,14 @@ describe('経済', () => {
     expect((await api('/api/missions/d_game1/claim', { token: u.token, body: {} })).status).toBe(400);
   });
   it('歩合報酬（D-083）: 基本300・25000点超過分×0.1', () => {
-    const rw = { ...settings().rewards, battleBase: 300, battleRate: 0.1, battleAdd: false };
-    expect(battleReward(40000, 25000, rw)).toBe(1500);
+    const rw = { ...settings().rewards, battleBase: 300, battleRate: 0.1, battleAdd: true };
+    expect(settings().rewards.battleAdd).toBe(true);
+    expect(battleReward(40000, 25000, rw)).toBe(1800);
     expect(battleReward(25000, 25000, rw)).toBe(300);
     expect(battleReward(12000, 25000, rw)).toBe(300);
-    expect(battleReward(27000, 25000, rw)).toBe(300);
-    expect(battleReward(30005, 25000, rw)).toBe(500);
-    expect(battleReward(40000, 25000, { ...rw, battleAdd: true })).toBe(1800);
-    expect(battleReward(40000, 25000, { ...rw, battleRate: 0.05 })).toBe(750);
+    expect(battleReward(27000, 25000, rw)).toBe(500);
+    expect(battleReward(30005, 25000, rw)).toBe(800);
+    expect(battleReward(40000, 25000, { ...rw, battleAdd: false })).toBe(1500);
   });
   it('段位昇降', () => {
     expect(applyRankPoints(0, 10, 15).change).toBe('up');
@@ -396,9 +396,9 @@ describe('対局（サーバー権威）', () => {
     expect(checked).toBeGreaterThan(20);
     expect(kinds.size).toBeGreaterThan(0);
     const rewards = await c.wait((m) => m.t === 'rewards');
-    // D-083: CPU戦は歩合報酬（基本300CC、開始点超過分×0.1 の多い方）
+    // D-083: CPU戦は歩合報酬（基本300CC＋開始点超過分×0.1）
     const mine = end.final.find((f: { seat: number }) => f.seat === end.seat) ?? end.final[end.seat];
-    expect(rewards.cc).toBe(Math.max(300, Math.floor((mine.points - 25000) * 0.1)));
+    expect(rewards.cc).toBe(300 + Math.max(0, Math.floor((mine.points - 25000) * 0.1)));
     const hist = await api('/api/matches', { token: u.token });
     expect(hist.data[0].id).toBe(matchId);
     expect(hist.data[0].players).toBe(4);

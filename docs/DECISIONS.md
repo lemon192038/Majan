@@ -252,8 +252,8 @@
 - iPad Safari は `user-scalable=no` を無視するため、`html, body { touch-action: manipulation }`（ダブルタップ拡大無効・タップ遅延なし）、Safari の gesture* イベントと2本指移動の打ち消し（`apps/web/src/noZoom.ts`）、viewport の `maximum-scale=1`（入力欄の自動拡大防止）を併用。タップ・連打は従来どおり届く。
 
 ## D-083 CPU戦・段位戦の報酬を歩合制に
-- 報酬 = max(基本報酬 300CC, floor((終局点 − 開始点) × 0.1))。例: 25000点開始→40000点終了で 15000×0.1 = 1500CC（ユーザー提示の例に合わせ「多い方」）。三麻は開始点35000が基準。
-- 管理画面の設定 `rewards.battleBase / battleRate / battleAdd`（battleAdd=オンで基本＋歩合の合算）。1日上限回数・放置判定は従来どおり。友人戦は従来の固定「対局完了報酬」。計算はサーバー（`economy.ts` の `battleReward`）。
+- 報酬 = 基本報酬 300CC ＋ floor(max(0, 終局点 − 開始点) × 0.1)。例: 25000点開始→40000点終了で 300＋1500 = 1800CC（ユーザー確認済み: 足し算）。三麻は開始点35000が基準。
+- 管理画面の設定 `rewards.battleBase / battleRate / battleAdd`（battleAdd=オン＝合算が既定、オフ＝多い方）。1日上限回数・放置判定は従来どおり。友人戦は従来の固定「対局完了報酬」。計算はサーバー（`economy.ts` の `battleReward`）。
 
 ## D-084 管理画面の数値欄で「.」が入力できない問題
 - type="number" を毎入力で数値に戻して書き戻していたため「1.」が「1」に戻っていた。共通部品 `admin/NumInput.tsx`（入力中の文字列を保持し、数値として読める時だけ反映。全角数字・全角ピリオド可、inputMode=decimal）に全数値欄を置き換え。

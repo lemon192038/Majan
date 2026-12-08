@@ -323,7 +323,7 @@ export async function claimMission(db: DB, accountId: number, missionId: string)
 
 /**
  * D-083: CPU戦・段位戦の歩合報酬。基本報酬（既定300CC）。終局時の点数が開始点を上回れば増加分×歩合（既定0.1）。
- * 例: 開始25000点→終局40000点 = 15000×0.1 = 1500CC。既定は基本報酬と歩合の多い方（battleAdd=true で合算）。
+ * 例: 開始25000点→終局40000点 = 300＋15000×0.1 = 1800CC。既定は合算（battleAdd=false で多い方）。
  */
 export function battleReward(finalPoints: number, startPoints: number, rw = settings().rewards): number {
   const gain = Math.max(0, Math.floor((finalPoints - startPoints) * rw.battleRate));

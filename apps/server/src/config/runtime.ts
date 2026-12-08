@@ -27,7 +27,7 @@ export interface GameSettings {
 export const DEFAULT_SETTINGS: GameSettings = {
   rules: { aka: true, kuitan: true, kuikae: false, abortiveDraws: true, multiRon: 'atamahane' },
   rank: { base4: [...RANK_BASE[4]], base3: [...RANK_BASE[3]], tonpuuMult: 0.6 },
-  rewards: { gameComplete: GAME_COMPLETE_REWARD, dailyCap: GAME_REWARD_DAILY_CAP, loginDaily: LOGIN_DAILY, battleBase: 300, battleRate: 0.1, battleAdd: false },
+  rewards: { gameComplete: GAME_COMPLETE_REWARD, dailyCap: GAME_REWARD_DAILY_CAP, loginDaily: LOGIN_DAILY, battleBase: 300, battleRate: 0.1, battleAdd: true },
   cpu: { minLevel: 1, maxLevel: MAX_LEVEL, personalities: Object.keys(PERSONALITIES), botFillMs: 15000 },
   fx: { afxDefaultOn: true, afxCallMaxMs: 1500 },
   initial: { cc: INITIAL_CC, items: [] },
