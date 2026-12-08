@@ -3,7 +3,8 @@ import { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { openPglite } from '../src/db/pglite.js';
 import { createApp } from '../src/app.js';
-import { gachaPull, verifyLedger, balance, grantCC } from '../src/economy.js';
+import { gachaPull, verifyLedger, balance, grantCC, battleReward } from '../src/economy.js';
+import { settings } from '../src/config/runtime.js';
 import { BANNERS } from '../src/config/catalog.js';
 import { applyRankPoints, TIERS } from '../src/config/progression.js';
 import { botLevelForTier } from '../src/match/manager.js';
@@ -158,6 +159,16 @@ describe('経済', () => {
     expect((await api('/api/login-bonus/claim', { token: u.token, body: {} })).status).toBe(409);
     expect(await balance(app.db, u.account.id)).toBe(3000 - 1500 + 100);
     expect((await api('/api/missions/d_game1/claim', { token: u.token, body: {} })).status).toBe(400);
+  });
+  it('歩合報酬（D-083）: 基本300・25000点超過分×0.1', () => {
+    const rw = { ...settings().rewards, battleBase: 300, battleRate: 0.1, battleAdd: false };
+    expect(battleReward(40000, 25000, rw)).toBe(1500);
+    expect(battleReward(25000, 25000, rw)).toBe(300);
+    expect(battleReward(12000, 25000, rw)).toBe(300);
+    expect(battleReward(27000, 25000, rw)).toBe(300);
+    expect(battleReward(30005, 25000, rw)).toBe(500);
+    expect(battleReward(40000, 25000, { ...rw, battleAdd: true })).toBe(1800);
+    expect(battleReward(40000, 25000, { ...rw, battleRate: 0.05 })).toBe(750);
   });
   it('段位昇降', () => {
     expect(applyRankPoints(0, 10, 15).change).toBe('up');
@@ -385,7 +396,9 @@ describe('対局（サーバー権威）', () => {
     expect(checked).toBeGreaterThan(20);
     expect(kinds.size).toBeGreaterThan(0);
     const rewards = await c.wait((m) => m.t === 'rewards');
-    expect(rewards.cc).toBe(30);
+    // D-083: CPU戦は歩合報酬（基本300CC、開始点超過分×0.1 の多い方）
+    const mine = end.final.find((f: { seat: number }) => f.seat === end.seat) ?? end.final[end.seat];
+    expect(rewards.cc).toBe(Math.max(300, Math.floor((mine.points - 25000) * 0.1)));
     const hist = await api('/api/matches', { token: u.token });
     expect(hist.data[0].id).toBe(matchId);
     expect(hist.data[0].players).toBe(4);

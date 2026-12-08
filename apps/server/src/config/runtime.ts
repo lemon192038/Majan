@@ -13,7 +13,11 @@ export interface GameSettings {
   /** 新規対局の既定ルール（段位戦は常にこの値。CPU戦・友人戦は作成者の指定が優先） */
   rules: { aka: boolean; kuitan: boolean; kuikae: boolean; abortiveDraws: boolean; multiRon: 'atamahane' | 'double' };
   rank: { base4: number[]; base3: number[]; tonpuuMult: number };
-  rewards: { gameComplete: number; dailyCap: number; loginDaily: number };
+  rewards: {
+    gameComplete: number; dailyCap: number; loginDaily: number;
+    /** D-083: CPU戦・段位戦の歩合報酬。基本報酬 battleBase、開始点からの増加分×battleRate。battleAdd=true なら基本＋歩合、false なら多い方 */
+    battleBase: number; battleRate: number; battleAdd: boolean;
+  };
   cpu: { minLevel: number; maxLevel: number; personalities: string[]; botFillMs: number };
   fx: { afxDefaultOn: boolean; afxCallMaxMs: number };
   initial: { cc: number; items: { type: string; id: string }[] };
@@ -23,7 +27,7 @@ export interface GameSettings {
 export const DEFAULT_SETTINGS: GameSettings = {
   rules: { aka: true, kuitan: true, kuikae: false, abortiveDraws: true, multiRon: 'atamahane' },
   rank: { base4: [...RANK_BASE[4]], base3: [...RANK_BASE[3]], tonpuuMult: 0.6 },
-  rewards: { gameComplete: GAME_COMPLETE_REWARD, dailyCap: GAME_REWARD_DAILY_CAP, loginDaily: LOGIN_DAILY },
+  rewards: { gameComplete: GAME_COMPLETE_REWARD, dailyCap: GAME_REWARD_DAILY_CAP, loginDaily: LOGIN_DAILY, battleBase: 300, battleRate: 0.1, battleAdd: false },
   cpu: { minLevel: 1, maxLevel: MAX_LEVEL, personalities: Object.keys(PERSONALITIES), botFillMs: 15000 },
   fx: { afxDefaultOn: true, afxCallMaxMs: 1500 },
   initial: { cc: INITIAL_CC, items: [] },
@@ -190,7 +194,9 @@ export function validateSettings(s: GameSettings) {
   for (const v of [...s.rank.base4, ...s.rank.base3]) num(v, -500, 500, '段位ポイント');
   num(s.rank.tonpuuMult, 0, 2, '東風戦倍率');
   num(s.rewards.gameComplete, 0, 10000, '対局報酬'); num(s.rewards.dailyCap, 0, 1000, '報酬の1日上限回数'); num(s.rewards.loginDaily, 0, 100000, 'ログイン報酬');
-  for (const k of ['gameComplete', 'dailyCap', 'loginDaily'] as const) if (!Number.isInteger(s.rewards[k])) fail('報酬は整数で指定してください');
+  num(s.rewards.battleBase, 0, 100000, '対局の基本報酬'); num(s.rewards.battleRate, 0, 10, '歩合（点あたりCC）');
+  if (typeof s.rewards.battleAdd !== 'boolean') fail('歩合の加算方式が不正です');
+  for (const k of ['gameComplete', 'dailyCap', 'loginDaily', 'battleBase'] as const) if (!Number.isInteger(s.rewards[k])) fail('報酬は整数で指定してください');
   num(s.cpu.minLevel, 1, MAX_LEVEL, 'CPU最小レベル'); num(s.cpu.maxLevel, 1, MAX_LEVEL, 'CPU最大レベル');
   if (s.cpu.minLevel > s.cpu.maxLevel) fail('CPUレベルの範囲が不正です');
   if (!Array.isArray(s.cpu.personalities) || !s.cpu.personalities.length || s.cpu.personalities.some((p) => !(p in PERSONALITIES))) fail('CPU性格の指定が不正です（1つ以上）');

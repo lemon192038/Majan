@@ -1,3 +1,4 @@
+import { NumInput } from './NumInput';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { catalog, reloadCatalog, showToast } from '../api';
 import { A, Panel, confirmOp } from './AdminConsole';
@@ -190,7 +191,7 @@ function AnimPreview(p: { a: any; onClose: () => void }) {
 }
 
 function Num(p: { label: string; v: number; min: number; max: number; step?: number; on: (n: number) => void; unit?: string }) {
-  return <label>{p.label}{p.unit ? `（${p.unit}）` : ''}<input type="number" inputMode="decimal" min={p.min} max={p.max} step={p.step ?? 1} value={p.v} onInput={(e) => { const n = Number((e.target as HTMLInputElement).value); if (Number.isFinite(n)) p.on(n); }} /></label>;
+  return <label>{p.label}{p.unit ? `（${p.unit}）` : ''}<NumInput value={p.v} onValue={(__n) => { const n = __n; if (Number.isFinite(n)) p.on(n); }} /></label>;
 }
 
 function AnimEditor(p: { a: any; rarities: any[]; onClose: () => void; onSaved: () => void }) {

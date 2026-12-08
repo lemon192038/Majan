@@ -1,3 +1,4 @@
+import { NumInput } from './NumInput';
 import { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api, catalog, me, showToast, logout, reloadCatalog } from '../api';
@@ -226,7 +227,7 @@ function PlayerDetail(p: { id: string; can: (x: string) => boolean; who: any }) 
         {p.can('economy') && <Panel title="通貨の増減">
           <div class="adm-row">
             <select value={cur.currency} onChange={(e) => setCur({ ...cur, currency: (e.target as HTMLSelectElement).value })}>{CUR.map(([k, l]) => <option value={k}>{l}</option>)}</select>
-            <input type="number" value={cur.amount} onInput={(e) => setCur({ ...cur, amount: Number((e.target as HTMLInputElement).value) })} style={{ width: 120 }} />
+            <NumInput value={cur.amount} onValue={(__n) => setCur({ ...cur, amount: __n })} style={{ width: 120 }} />
             <button class="adm-btn primary" disabled={!cur.amount} onClick={() => confirmOp({ title: `${CUR.find((c) => c[0] === cur.currency)?.[1]} を ${cur.amount > 0 ? '+' : ''}${cur.amount.toLocaleString()}`, needReason: true, lines: <p>対象: {a.display_name}</p>, run: async (x) => { const r = await A(`${P}/currency`, { ...cur, reason: x.reason }); if (r) { showToast(`${r.before.toLocaleString()} → ${r.after.toLocaleString()}`); load(); } return !!r; } })}>実行</button>
           </div>
           <p class="adm-muted">マイナスで減少。残高を下回る減少はできません。</p>
@@ -245,7 +246,7 @@ function PlayerDetail(p: { id: string; can: (x: string) => boolean; who: any }) 
           <div class="adm-row">
             <select value={rk.players} onChange={(e) => { const pl = Number((e.target as HTMLSelectElement).value); const r = d.ranks.find((x: any) => Number(x.players) === pl); setRk({ players: pl, tier: Number(r?.tier ?? 0), points: Number(r?.points ?? 0) }); }}><option value={4}>四麻</option><option value={3}>三麻</option></select>
             <select value={rk.tier} onChange={(e) => setRk({ ...rk, tier: Number((e.target as HTMLSelectElement).value) })}>{tiers.map((t, i) => <option value={i}>{t}</option>)}</select>
-            <input type="number" value={rk.points} onInput={(e) => setRk({ ...rk, points: Number((e.target as HTMLInputElement).value) })} style={{ width: 100 }} />
+            <NumInput value={rk.points} onValue={(__n) => setRk({ ...rk, points: __n })} style={{ width: 100 }} />
             <button class="adm-btn primary" onClick={() => confirmOp({ title: `段位を ${tiers[rk.tier]} ${rk.points}pt に変更`, needReason: true, run: async (x) => !!(await A(`${P}/rank`, { ...rk, reason: x.reason })) && (load(), showToast('変更しました'), true) })}>変更</button>
           </div>
           <table class="adm-t">{d.ranks.map((r: any) => <tr><td>{r.season_id}</td><td>{Number(r.players) === 4 ? '四麻' : '三麻'}</td><td>{r.tierName}</td><td class="r">{r.points}pt</td><td class="r">{r.games}戦</td></tr>)}</table>
@@ -277,7 +278,7 @@ function GrantAll() {
       <div class="adm-row"><select value={kind} onChange={(e) => setKind((e.target as HTMLSelectElement).value as any)}><option value="currency">通貨</option><option value="item">アイテム・演出</option></select></div>
       {kind === 'currency' ? <div class="adm-row">
         <select value={v.currency} onChange={(e) => setV({ ...v, currency: (e.target as HTMLSelectElement).value })}>{CUR.map(([k, l]) => <option value={k}>{l}</option>)}</select>
-        <input type="number" min={1} value={v.amount} onInput={(e) => setV({ ...v, amount: Number((e.target as HTMLInputElement).value) })} />
+        <NumInput value={v.amount} onValue={(__n) => setV({ ...v, amount: __n })} />
       </div> : <div class="adm-row">
         <select value={v.type} onChange={(e) => setV({ ...v, type: (e.target as HTMLSelectElement).value, itemId: '' })}><option value="actionfx">演出</option><option value="character">キャラクター</option><option value="costume">衣装</option></select>
         <select value={v.itemId} onChange={(e) => setV({ ...v, itemId: (e.target as HTMLSelectElement).value })}><option value="">選択…</option>
@@ -298,7 +299,7 @@ function RateEditor(p: { label: string; rates: Record<string, number>; onChange:
   const sum = RAR.reduce((a, r) => a + Math.round((p.rates[r] ?? 0) * 1000), 0) / 1000;
   return (
     <div class="adm-rates"><b>{p.label}</b>
-      {RAR.map((r) => <label><span class={`rar ${r}`}>{r}</span><input type="number" step="0.001" min={0} value={p.rates[r] ?? 0} onInput={(e) => { const v = Number((e.target as HTMLInputElement).value); const n = { ...p.rates }; if (v > 0) n[r] = v; else delete n[r]; p.onChange(n); }} />%</label>)}
+      {RAR.map((r) => <label><span class={`rar ${r}`}>{r}</span><NumInput value={p.rates[r] ?? 0} onValue={(__n) => { const v = __n; const n = { ...p.rates }; if (v > 0) n[r] = v; else delete n[r]; p.onChange(n); }} />%</label>)}
       <span class={Math.abs(sum - 100) < 1e-9 ? 'adm-ok' : 'adm-err'}>合計 {sum.toFixed(3)}%{Math.abs(sum - 100) < 1e-9 ? ' ✔' : '（100%にしてください）'}</span>
     </div>
   );
@@ -334,7 +335,7 @@ function WeightEditor(p: { b: any; candidates: [string, string, string][]; auto?
           <details class="adm-weights">
             <summary><span class={`rar ${r}`}>{r}</span> {items.length}種・{b.rates[r]}%{items.some(([id]) => w(id) !== 1) ? '（個別設定あり）' : ''}</summary>
             <table class="adm-table"><tr><th>対象</th><th>比率</th><th>実際の確率</th></tr>
-              {items.map(([id, , label]) => <tr><td>{label}</td><td><input type="number" min={0} max={10000} value={w(id)} onInput={(e) => set(id, Number((e.target as HTMLInputElement).value))} style={{ width: '80px' }} /></td><td>{total ? ((b.rates[r] * w(id)) / total).toFixed(3) : '0.000'}%</td></tr>)}
+              {items.map(([id, , label]) => <tr><td>{label}</td><td><NumInput value={w(id)} onValue={(__n) => set(id, __n)} style={{ width: '80px' }} /></td><td>{total ? ((b.rates[r] * w(id)) / total).toFixed(3) : '0.000'}%</td></tr>)}
             </table>
           </details>
         );
@@ -434,14 +435,14 @@ function Gacha() {
         <label>開始時刻（空=0:00、日本時間）<input type="time" value={b.startAt.slice(11)} onInput={(e) => upd({ startAt: joinDT(b.startAt.slice(0, 10), (e.target as HTMLInputElement).value) })} /></label>
         <label>終了日（空=常設）<input type="date" value={(b.endAt ?? '').slice(0, 10)} onInput={(e) => { const d = (e.target as HTMLInputElement).value; upd({ endAt: d ? joinDT(d, (b.endAt ?? '').slice(11)) : null }); }} /></label>
         <label>終了時刻（空=23:59まで）<input type="time" disabled={!b.endAt} value={(b.endAt ?? '').slice(11)} onInput={(e) => upd({ endAt: joinDT(b.endAt.slice(0, 10), (e.target as HTMLInputElement).value) })} /></label>
-        <label>1人あたりの回数上限（空=無制限）<input type="number" min={1} value={b.limit ?? ''} onInput={(e) => { const v = Number((e.target as HTMLInputElement).value); upd({ limit: v > 0 ? Math.floor(v) : undefined }); }} /></label>
+        <label>1人あたりの回数上限（空=無制限）<NumInput value={b.limit ?? ''} onValue={(__n) => { const v = __n; upd({ limit: v > 0 ? Math.floor(v) : undefined }); }} /></label>
         <label class="full">説明（ガチャ画面に表示）<textarea rows={2} maxLength={500} value={b.description ?? ''} onInput={(e) => upd({ description: (e.target as HTMLTextAreaElement).value || undefined })} /></label>
         <label class="chk"><input type="checkbox" checked={b.visible !== false} onChange={(e) => upd({ visible: (e.target as HTMLInputElement).checked })} />公開</label>
         <label class="chk"><input type="checkbox" checked={b.freeDaily} onChange={(e) => upd({ freeDaily: (e.target as HTMLInputElement).checked })} />全員に毎日1回無料</label>
-        <label>単発価格(CC)<input type="number" value={b.costSingle} onInput={(e) => upd({ costSingle: Number((e.target as HTMLInputElement).value) })} /></label>
-        <label>10連価格(CC)<input type="number" value={b.costTen} onInput={(e) => upd({ costTen: Number((e.target as HTMLInputElement).value) })} /></label>
-        <label>UR以上の天井（回）<input type="number" value={b.pity.ur ?? ''} onInput={(e) => { const v = Number((e.target as HTMLInputElement).value); upd({ pity: { ...b.pity, ur: v > 0 ? v : undefined } }); }} /></label>
-        <label>LRの天井（回）<input type="number" value={b.pity.lr ?? ''} onInput={(e) => { const v = Number((e.target as HTMLInputElement).value); upd({ pity: { ...b.pity, lr: v > 0 ? v : undefined } }); }} /></label>
+        <label>単発価格(CC)<NumInput value={b.costSingle} onValue={(__n) => upd({ costSingle: __n })} /></label>
+        <label>10連価格(CC)<NumInput value={b.costTen} onValue={(__n) => upd({ costTen: __n })} /></label>
+        <label>UR以上の天井（回）<NumInput value={b.pity.ur ?? ''} onValue={(__n) => { const v = __n; upd({ pity: { ...b.pity, ur: v > 0 ? v : undefined } }); }} /></label>
+        <label>LRの天井（回）<NumInput value={b.pity.lr ?? ''} onValue={(__n) => { const v = __n; upd({ pity: { ...b.pity, lr: v > 0 ? v : undefined } }); }} /></label>
       </div>}
       {b && <>
         <RateEditor label="通常枠の排出率" rates={b.rates} onChange={(r) => upd({ rates: r })} />
@@ -577,7 +578,7 @@ function SettingsAdmin() {
   if (!s) return <p>読み込み中…</p>;
   const set = (group: string, patch: any) => setS({ ...s, [group]: { ...s[group], ...patch } });
   const dirty = JSON.stringify(s) !== orig;
-  const n = (group: string, key: string, label: string, step = 1) => <label>{label}<input type="number" step={step} value={s[group][key]} onInput={(e) => set(group, { [key]: Number((e.target as HTMLInputElement).value) })} /></label>;
+  const n = (group: string, key: string, label: string, _step = 1) => <label>{label}<NumInput value={s[group][key]} onValue={(__n) => set(group, { [key]: __n })} /></label>;
   const b = (group: string, key: string, label: string) => <label class="chk"><input type="checkbox" checked={s[group][key]} onChange={(e) => set(group, { [key]: (e.target as HTMLInputElement).checked })} />{label}</label>;
   return (
     <>
@@ -589,11 +590,11 @@ function SettingsAdmin() {
           <label>ダブロン<select value={s.rules.multiRon} onChange={(e) => set('rules', { multiRon: (e.target as HTMLSelectElement).value })}><option value="atamahane">頭ハネ</option><option value="double">ダブロンあり</option></select></label>
         </div></Panel>
         <Panel title="段位ポイント（順位基本点）"><div class="adm-form">
-          {[0, 1, 2, 3].map((i) => <label>四麻 {i + 1}位<input type="number" value={s.rank.base4[i]} onInput={(e) => { const a = [...s.rank.base4]; a[i] = Number((e.target as HTMLInputElement).value); set('rank', { base4: a }); }} /></label>)}
-          {[0, 1, 2].map((i) => <label>三麻 {i + 1}位<input type="number" value={s.rank.base3[i]} onInput={(e) => { const a = [...s.rank.base3]; a[i] = Number((e.target as HTMLInputElement).value); set('rank', { base3: a }); }} /></label>)}
+          {[0, 1, 2, 3].map((i) => <label>四麻 {i + 1}位<NumInput value={s.rank.base4[i]} onValue={(__n) => { const a = [...s.rank.base4]; a[i] = __n; set('rank', { base4: a }); }} /></label>)}
+          {[0, 1, 2].map((i) => <label>三麻 {i + 1}位<NumInput value={s.rank.base3[i]} onValue={(__n) => { const a = [...s.rank.base3]; a[i] = __n; set('rank', { base3: a }); }} /></label>)}
           {n('rank', 'tonpuuMult', '東風戦の倍率', 0.1)}
         </div></Panel>
-        <Panel title="対局報酬・ログイン報酬"><div class="adm-form">{n('rewards', 'gameComplete', '対局完了報酬(CC)')}{n('rewards', 'dailyCap', '報酬の1日上限回数')}{n('rewards', 'loginDaily', 'ログイン報酬(CC/日)')}</div></Panel>
+        <Panel title="対局報酬・ログイン報酬"><div class="adm-form">{n('rewards', 'battleBase', 'CPU戦・段位戦 基本報酬(CC)')}{n('rewards', 'battleRate', '歩合（開始点からの増加1点あたりCC）')}{b('rewards', 'battleAdd', '基本報酬に歩合を加算（オフ=多い方）')}{n('rewards', 'gameComplete', '友人戦の対局完了報酬(CC)')}{n('rewards', 'dailyCap', '報酬の1日上限回数')}{n('rewards', 'loginDaily', 'ログイン報酬(CC/日)')}</div></Panel>
         <Panel title="CPU"><div class="adm-form">
           {n('cpu', 'minLevel', '最小レベル')}{n('cpu', 'maxLevel', '最大レベル')}{n('cpu', 'botFillMs', '段位戦ボット補充(ms)', 1000)}
           <div class="adm-perms">{pers.map((x: any) => <label><input type="checkbox" checked={s.cpu.personalities.includes(x.id)} onChange={(e) => set('cpu', { personalities: (e.target as HTMLInputElement).checked ? [...s.cpu.personalities, x.id] : s.cpu.personalities.filter((y: string) => y !== x.id) })} />{x.name}</label>)}</div>
@@ -656,8 +657,8 @@ function EventsAdmin() {
           <label>状態<select value={ed.status} onChange={v('status')}><option value="open">公開</option><option value="hidden">非公開</option></select></label>
           <label>開始<input type="datetime-local" value={ed.startAt} onInput={v('startAt')} /></label>
           <label>終了<input type="datetime-local" value={ed.endAt} onInput={v('endAt')} /></label>
-          <label>報酬CC<input type="number" value={ed.rewardCc} onInput={v('rewardCc', true)} /></label>
-          <label>報酬イベントP<input type="number" value={ed.rewardEvt} onInput={v('rewardEvt', true)} /></label>
+          <label>報酬CC<NumInput value={ed.rewardCc} onValue={(__n) => setEd({ ...ed, rewardCc: __n })} /></label>
+          <label>報酬イベントP<NumInput value={ed.rewardEvt} onValue={(__n) => setEd({ ...ed, rewardEvt: __n })} /></label>
           <label>報酬アイテム（種類:ID・任意）<input value={ed.rewardItem} placeholder="actionfx:fx_pon_sakura" onInput={v('rewardItem')} /></label>
         </div>
         <div class="adm-form one"><label>内容<textarea value={ed.body} onInput={v('body')} /></label></div>

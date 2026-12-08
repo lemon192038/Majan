@@ -5,7 +5,7 @@ import { DB, tx } from '../db/index.js';
 import { Account, getProfile } from '../accounts.js';
 import { CHARACTERS } from '../config/catalog.js';
 import { CURRENT_SEASON, applyRankPoints, rankPointDelta } from '../config/progression.js';
-import { fxLoadouts, recordMissionEvent, rewardGameCompletion } from '../economy.js';
+import { battleReward, fxLoadouts, recordMissionEvent, rewardGameCompletion } from '../economy.js';
 import { FX_CATEGORIES, defaultFx } from '../config/actionfx.js';
 import { fxInPool, fxItems, settings } from '../config/runtime.js';
 import { notify } from '../social.js';
@@ -345,7 +345,8 @@ export class MatchManager {
           const active = manualRatio >= 0.5;
           const rewards: Record<string, unknown> = { cc: 0 };
           if (active) {
-            rewards.cc = await rewardGameCompletion(this.db, s.accountId, room.id);
+            const amount = room.mode === 'cpu' || room.mode === 'ranked' ? battleReward(f.points, room.rules.startPoints) : undefined;
+            rewards.cc = await rewardGameCompletion(this.db, s.accountId, room.id, amount);
             await recordMissionEvent(this.db, s.accountId, 'game');
             await recordMissionEvent(this.db, s.accountId, 'riichi', st.riichi);
             await recordMissionEvent(this.db, s.accountId, 'win', st.wins);

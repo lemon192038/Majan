@@ -321,14 +321,25 @@ export async function claimMission(db: DB, accountId: number, missionId: string)
   });
 }
 
-/** 対局完了報酬（1日上限あり・放置判定済みの対局のみ呼ぶ） */
-export async function rewardGameCompletion(db: DB, accountId: number, matchId: string): Promise<number> {
+/**
+ * D-083: CPU戦・段位戦の歩合報酬。基本報酬（既定300CC）。終局時の点数が開始点を上回れば増加分×歩合（既定0.1）。
+ * 例: 開始25000点→終局40000点 = 15000×0.1 = 1500CC。既定は基本報酬と歩合の多い方（battleAdd=true で合算）。
+ */
+export function battleReward(finalPoints: number, startPoints: number, rw = settings().rewards): number {
+  const gain = Math.max(0, Math.floor((finalPoints - startPoints) * rw.battleRate));
+  return rw.battleAdd ? rw.battleBase + gain : Math.max(rw.battleBase, gain);
+}
+
+/** 対局完了報酬（1日上限あり・放置判定済みの対局のみ呼ぶ）。amount 未指定は固定の対局完了報酬 */
+export async function rewardGameCompletion(db: DB, accountId: number, matchId: string, amount?: number): Promise<number> {
   const today = jstDateKey();
   const start = Date.parse(today + 'T00:00:00+09:00');
   const n = (await db.prepare("SELECT COUNT(*) AS c FROM currency_ledger WHERE account_id = ? AND transaction_type = 'game_complete' AND created_at >= ?").get(accountId, start) as { c: number }).c;
   const rw = settings().rewards;
   if (n >= rw.dailyCap) return 0;
-  return await grantCC(db, accountId, rw.gameComplete, 'game_complete', matchId, `game:${matchId}`) ? rw.gameComplete : 0;
+  const cc = Math.max(0, Math.floor(amount ?? rw.gameComplete));
+  if (cc <= 0) return 0;
+  return await grantCC(db, accountId, cc, 'game_complete', matchId, `game:${matchId}`) ? cc : 0;
 }
 
 export async function economyStats(db: DB) {
