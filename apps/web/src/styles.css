@@ -10,6 +10,8 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: radial-gradient(ellipse at top, #2a2470 0%, var(--navy) 60%) fixed; overscroll-behavior: none; }
 body { font-size: calc(15px * var(--fs)); }
+/* ダブルタップ・連打での拡大を防ぐ（D-082） */
+html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
 input, select, textarea { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #4a4f8a; background: #11153c; color: var(--text); min-height: 44px; }
 a { color: var(--gold2); }

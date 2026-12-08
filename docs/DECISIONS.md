@@ -247,3 +247,6 @@
 - ホームの立ち絵: 新規アカウントはお気に入りに初期キャラ（星宮莉乃）が入っており、ホームはお気に入りの先頭を表示していたためメインを変えても星宮のままだった。ホームは常にメインキャラ（＋衣装）を最初に表示し、お気に入りはその後に切り替え表示。
 - 音: iPad Safari は他のタブ・アプリが音を使うと Web Audio が中断され自動で戻らない。全 AudioContext（効果音・ガチャ・アニメーション）を `apps/web/src/audioSession.ts` に登録し、タップのたび・画面に戻った時・状態変化時に再開。Safari 17+ は `navigator.audioSession.type='playback'`（消音スイッチや他アプリの音に負けない）。
 - 非公開（hidden）キャラは所持者の表示用にカタログへ残るが、交換P交換・CC購入はサーバーで404（`exchangeCharacter`・`shopPrice`）。ショップ・交換所の一覧にも出さない（所持済みは表示）。
+
+## D-082 ダブルタップ・連打・ピンチで画面を拡大させない
+- iPad Safari は `user-scalable=no` を無視するため、`html, body { touch-action: manipulation }`（ダブルタップ拡大無効・タップ遅延なし）、Safari の gesture* イベントと2本指移動の打ち消し（`apps/web/src/noZoom.ts`）、viewport の `maximum-scale=1`（入力欄の自動拡大防止）を併用。タップ・連打は従来どおり届く。

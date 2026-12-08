@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import './styles.css';
+import './noZoom';
 import { applySettings, connectWs, loadCatalog, me, onWs, refreshMe, toast, token, catalog, showToast, logout, newVersion, checkVersion, refreshCatalogSoon } from './api';
 import { Login } from './screens/Login';
 import { Home } from './screens/Home';
