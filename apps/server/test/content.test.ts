@@ -407,3 +407,55 @@ describe('アニメーションの動画枠（D-073）', () => {
     expect((await api('/api/admin/animations', { token: sup.token, body: { name: 'NG', kind: 'gacha', dur: 2000, layers: [{ ...layer, asset: null }] } })).status).toBe(400);
   });
 });
+
+describe('ガチャ専用交換ポイント（D-085）', () => {
+  it('重複は専用ポイント（標準キャラは1.3倍）→ このガチャの管理者作成キャラと交換。台帳は整合', async () => {
+    const sup = await user('bp_boss');
+    await app.db.prepare("UPDATE accounts SET role = 'super_admin' WHERE id = ?").run(sup.account.id);
+    const original = (await api('/api/admin/banners', { token: sup.token })).data.banners;
+    const img = (await api('/api/admin/assets', { token: sup.token, body: { kind: 'character', name: 'bp', data: PNG } })).data.id;
+    const c = await api('/api/admin/characters', { token: sup.token, body: { name: '専用テスト', rarity: 'N', world: 'ファンタジー', attribute: '水' } });
+    const X = c.data.id as string;
+    await api(`/api/admin/characters/${X}`, { method: 'PUT', token: sup.token, body: { ...c.data, images: { art: img, thumb: img } } });
+    expect((await api(`/api/admin/characters/${X}/status`, { token: sup.token, body: { status: 'published' } })).status).toBe(200);
+    const cat0 = (await api('/api/catalog')).data;
+    const Y = cat0.characters.find((x: any) => x.rarity === 'N' && x.acquisition === 'gacha' && !x.custom).id as string;
+    const std = original.find((b: any) => b.id === 'standard');
+    const mk = (items: string[], exchange: any = { name: 'テスト交換P', outsiderMult: 1.3 }) => ({ ...structuredClone(std), id: 'bp_test', pool: 'bp_test', name: 'テスト専用ガチャ', visible: true, freeDaily: false, items, rates: { N: 100 }, guaranteedRates: { N: 100 }, pity: {}, exchange });
+    const put = (b: any) => api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: [...original, b], reason: 'テスト' } });
+    for (const bad of [{ name: '', outsiderMult: 1.3 }, { name: 'x', outsiderMult: 0.5 }, { name: 'x'.repeat(21), outsiderMult: 1 }]) expect((await put(mk([Y], bad))).status).toBe(400);
+    expect((await put({ ...mk([Y]), kind: 'costume', pool: 'bp_c' })).status).toBe(400);
+    expect((await put(mk([Y]))).status).toBe(200);
+    const u = await user('bp_user');
+    await app.db.prepare("INSERT INTO currency_ledger (account_id, currency, amount, balance_after, transaction_type, reference_id, idempotency_key, created_at) VALUES (?, 'CC', 100000, (SELECT COALESCE(MAX(balance_after),0) FROM currency_ledger WHERE account_id = ? AND currency='CC') + 100000, 'test', null, null, 0)").run(u.account.id, u.account.id);
+    const owned = (await api('/api/inventory', { token: u.token })).data.items.some((i: any) => i.item_id === Y);
+    const p1 = await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'bp_test', count: 10, idempotencyKey: 'bp1' } });
+    expect(p1.status).toBe(200);
+    const dups = p1.data.results.filter((r: any) => !r.isNew);
+    expect(dups.length).toBe(owned ? 10 : 9);
+    expect(dups.every((r: any) => r.points === 130)).toBe(true); // 標準キャラは N100 × 1.3
+    expect(p1.data.bp).toEqual({ bp_test: 130 * dups.length });
+    expect(p1.data.ep).toBe(0); // 通常の交換Pは増えない
+    // 交換所: このガチャの管理者作成キャラだけ（標準キャラ Y は対象外）
+    expect((await api('/api/gacha/exchange', { token: u.token, body: { bannerId: 'bp_test', characterId: X } })).status).toBe(404);
+    expect((await put(mk([X, Y]))).status).toBe(200);
+    const ex = (await api('/api/catalog')).data.bannerExchanges.find((x: any) => x.bannerId === 'bp_test');
+    expect(ex).toMatchObject({ name: 'テスト交換P', outsiderMult: 1.3, items: [X] });
+    expect((await api('/api/gacha/exchange', { token: u.token, body: { bannerId: 'bp_test', characterId: Y } })).status).toBe(404);
+    const r = await api('/api/gacha/exchange', { token: u.token, body: { bannerId: 'bp_test', characterId: X } });
+    expect(r.status).toBe(200);
+    expect(r.data.bp.bp_test).toBe(130 * dups.length - 300);
+    expect((await api('/api/gacha/exchange', { token: u.token, body: { bannerId: 'bp_test', characterId: X } })).status).toBe(409);
+    expect((await api('/api/me', { token: u.token })).data.bp).toEqual({ bp_test: 130 * dups.length - 300 });
+    // 管理者作成キャラの重複は倍率なし（100）
+    expect((await put(mk([X]))).status).toBe(200);
+    const p2 = await api('/api/gacha/pull', { token: u.token, body: { bannerId: 'bp_test', count: 1, idempotencyKey: 'bp2' } });
+    expect(p2.data.results[0]).toMatchObject({ itemId: X, isNew: false, points: 100 });
+    // 残高不足
+    const poor = await user('bp_poor');
+    expect((await api('/api/gacha/exchange', { token: poor.token, body: { bannerId: 'bp_test', characterId: X } })).status).toBe(400);
+    const { verifyLedger } = await import('../src/economy.js');
+    expect(await verifyLedger(app.db, u.account.id)).toBe(true);
+    await api('/api/admin/banners', { token: sup.token, method: 'PUT', body: { banners: original, reason: 'テスト後の復元' } });
+  });
+});

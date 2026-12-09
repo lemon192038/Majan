@@ -75,3 +75,22 @@ describe('ガチャ演出とアニメーションの連動（D-066）', () => {
     expect(buildPlan(items, 'k').steps.some((s: any) => s.k === 'custom')).toBe(false);
   });
 });
+
+describe('結果は1体ずつ立ち絵、演出は初入手のみ（D-085）', () => {
+  const A = (id: string) => ({ id, name: id, dur: 2000, bgColor: '#000', bg: null, bgm: null, bgmVolume: 1, shake: 0, layers: [] });
+  const cat = { animations: [A('an_c1')], banners: [{ id: 'g' }], characters: [{ id: 'c1', fx: { introAnim: 'an_c1' } }, { id: 'c2' }], rarities: [] };
+  const mk = (charId: string, rarity: any, isNew = true) => ({ itemId: charId, rarity, isNew, points: 0, slot: 'normal', kind: 'character', charId, name: charId, world: '', attribute: '' }) as any;
+  const keys = (items: any[]) => { const g = gachaAnims(cat, 'g'); return buildPlan(items, 'k', { item: g.item }).steps.filter((s: any) => s.i !== undefined).map((s: any) => `${s.k === 'custom' ? s.id : s.k}@${s.i}`); };
+  it('10連: 立ち絵を順に表示し、演出のあるキャラは演出。同じ募集で2回目以降・所持済みは立ち絵のみ', () => {
+    const items = [mk('c2', 'N'), mk('c1', 'SR'), mk('c2', 'R'), mk('c1', 'SR'), mk('c1', 'SR', false), ...Array.from({ length: 4 }, () => mk('c2', 'N')), mk('c2', 'SSR')];
+    expect(keys(items)).toEqual(['show@0', 'an_c1@1', 'show@2', 'show@3', 'show@4', 'show@5', 'show@6', 'show@7', 'show@8', 'show@9']);
+    // 初入手の標準キャラ SSR 以上は標準の登場ムービー
+    expect(keys([mk('c2', 'N'), ...Array.from({ length: 8 }, () => mk('c2', 'N')), mk('c3', 'SSR')]).at(-1)).toBe('movie@9');
+  });
+  it('単発: 所持済みは演出なしで立ち絵のみ', () => {
+    expect(keys([mk('c1', 'SR')])).toEqual(['an_c1@0']);
+    expect(keys([mk('c1', 'SR', false)])).toEqual(['show@0']);
+    expect(keys([mk('c2', 'N')])).toEqual(['movie@0']);
+    expect(keys([mk('c2', 'N', false)])).toEqual(['show@0']);
+  });
+});

@@ -47,6 +47,11 @@ export type RuntimeBanner = Banner & {
   limit?: number;
   /** Phase 6（D-066）: ガチャ演出に使う管理者作成アニメーション（未設定=標準演出） */
   anims?: { start?: string | null; result?: string | null; byRarity?: Record<string, string> };
+  /**
+   * D-085: ガチャ専用の交換ポイント（キャラガチャのみ）。重複はこのポイントになり、このガチャの管理者作成キャラと交換できる。
+   * outsiderMult: 管理者作成ではない（標準）キャラが重複した時の倍率
+   */
+  exchange?: { name: string; outsiderMult: number } | null;
 };
 
 const state = {
@@ -136,6 +141,12 @@ export function validateBanners(list: RuntimeBanner[]) {
       if (typeof b.anims !== 'object' || !ok(b.anims.start) || !ok(b.anims.result)) fail(`${b.id}: 演出アニメーションの指定が不正です`);
       const br = b.anims.byRarity ?? {};
       if (typeof br !== 'object' || Array.isArray(br) || Object.entries(br).some(([k, v]) => !/^[A-Z0-9_]{1,12}$/.test(k) || !ok(v) || !v)) fail(`${b.id}: レアリティ別演出の指定が不正です`);
+    }
+    if (b.exchange !== undefined && b.exchange !== null) {
+      const e = b.exchange;
+      if (b.kind !== 'character') fail(`${b.id}: 専用交換ポイントはキャラクターガチャのみ設定できます`);
+      if (typeof e !== 'object' || typeof e.name !== 'string' || !e.name.trim() || e.name.length > 20) fail(`${b.id}: 専用交換ポイントの名前は1〜20文字です`);
+      if (typeof e.outsiderMult !== 'number' || !(e.outsiderMult >= 1 && e.outsiderMult <= 10)) fail(`${b.id}: 標準キャラ重複時の倍率は1〜10です`);
     }
     for (const [r, v] of Object.entries(b.rates)) if ((v ?? 0) > 0 && poolOf(b, r as Rarity).length === 0) fail(`${b.id}: ${r} の排出対象がありません`);
     for (const [r, v] of Object.entries(b.guaranteedRates)) if ((v ?? 0) > 0 && poolOf(b, r as Rarity).length === 0) fail(`${b.id}: 確定枠 ${r} の排出対象がありません`);

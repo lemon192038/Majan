@@ -12,6 +12,8 @@ export type Step =
   | { k: 'transcend' }
   | { k: 'movie'; i: number }
   | { k: 'flip'; i: number }
+  /** 立ち絵の表示（D-085: 結果は1体ずつ立ち絵で見せる） */
+  | { k: 'show'; i: number }
   /** 管理者作成アニメーション（D-066）。i があればそのアイテムの登場演出 */
   | { k: 'custom'; id: string; dur: number; i?: number }
   | { k: 'result' };
@@ -61,10 +63,17 @@ export function buildPlan(items: RevealItem[], key: string, anims: PlanAnims = {
   steps.push({ k: 'converge' });
   if (top === 'LR') steps.push({ k: 'transcend' });
   steps.push({ k: 'burst' });
-  // 登場演出: 管理者アニメーションがあれば標準ムービーと置き換え（10連では設定のあるアイテムにも挿入）
-  const movie = (it: RevealItem, i: number) => { const a = anims.item?.(it); steps.push(a ? cstep(a, i) : { k: 'movie', i }); };
-  if (items.length === 1) movie(items[0], 0);
-  else items.forEach((it, i) => { steps.push({ k: 'flip', i }); if (needsMovieInTen(it) || anims.item?.(it)) movie(it, i); });
+  // 登場（D-085）: 1体ずつ立ち絵を表示。演出のあるアイテムは演出を再生。
+  // 所持済み・この募集で既に出たアイテムは演出なしで立ち絵だけ（サーバーの isNew は付与順に判定済み。テスト抽選用に手元でも重複を判定）
+  const seen = new Set<string>();
+  items.forEach((it, i) => {
+    const dup = !it.isNew || seen.has(it.itemId);
+    seen.add(it.itemId);
+    const a = dup ? null : anims.item?.(it);
+    if (a) steps.push(cstep(a, i));
+    else if (!dup && (items.length === 1 || needsMovieInTen(it))) steps.push({ k: 'movie', i });
+    else steps.push({ k: 'show', i });
+  });
   if (anims.result) steps.push(cstep(anims.result));
   steps.push({ k: 'result' });
   return { count: items.length, top, shown, promote, confirm, hidden, steps };
@@ -81,6 +90,7 @@ export function stepMs(step: Step, plan: Plan, items: RevealItem[], q: Quality):
     case 'transcend': return (plan.hidden === 'eclipse' ? 3200 : 2400) * k;
     case 'burst': return 650 * k;
     case 'movie': return RARITY_FX[items[step.i].rarity].movieMs * (q === 'low' ? 0.8 : 1);
+    case 'show': return ({ N: 800, R: 900, SR: 1200, SSR: 1600, UR: 2000, LR: 2200 } as Record<string, number>)[items[step.i].rarity] * k;
     case 'flip': return (RANK[items[step.i].rarity] >= RANK.SSR ? 900 : RANK[items[step.i].rarity] >= RANK.SR ? 560 : 340) * k;
     case 'custom': return Math.min(step.dur, GACHA_ANIM_MAX);
     case 'result': return 0;

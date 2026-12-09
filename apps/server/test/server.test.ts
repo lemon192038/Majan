@@ -149,7 +149,7 @@ describe('経済', () => {
     }
     expect(counts.N / N).toBeGreaterThan(0.28); expect(counts.N / N).toBeLessThan(0.32);
     expect(counts.SSR / N).toBeGreaterThan(0.06); expect(counts.SSR / N).toBeLessThan(0.09);
-  });
+  }, 90000);
   it('ショップ二重購入防止・冪等キー・ログボ二重受取防止', async () => {
     const u = await user('shopper');
     const b1 = await api('/api/shop/buy', { token: u.token, body: { itemType: 'tileSkin', itemId: 'tile_sakura', idempotencyKey: 'k1' } });

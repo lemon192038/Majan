@@ -436,6 +436,13 @@ function Gacha() {
         <label>終了日（空=常設）<input type="date" value={(b.endAt ?? '').slice(0, 10)} onInput={(e) => { const d = (e.target as HTMLInputElement).value; upd({ endAt: d ? joinDT(d, (b.endAt ?? '').slice(11)) : null }); }} /></label>
         <label>終了時刻（空=23:59まで）<input type="time" disabled={!b.endAt} value={(b.endAt ?? '').slice(11)} onInput={(e) => upd({ endAt: joinDT(b.endAt.slice(0, 10), (e.target as HTMLInputElement).value) })} /></label>
         <label>1人あたりの回数上限（空=無制限）<NumInput value={b.limit ?? ''} onValue={(__n) => { const v = __n; upd({ limit: v > 0 ? Math.floor(v) : undefined }); }} /></label>
+        {b.kind === 'character' && <div class="adm-sub">
+          <label class="chk"><input type="checkbox" checked={!!b.exchange} onChange={(e) => upd({ exchange: (e.target as HTMLInputElement).checked ? { name: `${b.name.replace(/(キャラ)?ガチャ$/, '')}交換ポイント`.slice(0, 20), outsiderMult: 1.3 } : null })} />専用交換ポイント（重複をこのガチャ専用のポイントにし、このガチャの管理者作成キャラと交換できる）</label>
+          {b.exchange && <>
+            <label>ポイント名<input value={b.exchange.name} maxLength={20} onInput={(e) => upd({ exchange: { ...b.exchange, name: (e.target as HTMLInputElement).value } })} /></label>
+            <label>標準キャラ（管理者作成以外）重複時の倍率<NumInput value={b.exchange.outsiderMult} onValue={(n) => upd({ exchange: { ...b.exchange, outsiderMult: n } })} /></label>
+          </>}
+        </div>}
         <label class="full">説明（ガチャ画面に表示）<textarea rows={2} maxLength={500} value={b.description ?? ''} onInput={(e) => upd({ description: (e.target as HTMLTextAreaElement).value || undefined })} /></label>
         <label class="chk"><input type="checkbox" checked={b.visible !== false} onChange={(e) => upd({ visible: (e.target as HTMLInputElement).checked })} />公開</label>
         <label class="chk"><input type="checkbox" checked={b.freeDaily} onChange={(e) => upd({ freeDaily: (e.target as HTMLInputElement).checked })} />全員に毎日1回無料</label>

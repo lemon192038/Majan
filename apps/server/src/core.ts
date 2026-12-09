@@ -91,12 +91,12 @@ export function createCore(opts: CoreOptions) {
       acc.getProfile(db, me.id), eco.balances(db, me.id), acc.rankInfo(db, me.id), social.unreadCount(db, me.id), eco.loginBonusStatus(db, me.id),
     ]);
     const { admin_perms: _ap, ...account } = me as acc.Account & { admin_perms?: string };
-    return { account, staff: isStaff(me.role), profile, cc, ep, fp, evt, ranks, unread, loginBonus, activeMatch: mm.activeMatchOf(me.id) };
+    return { account, staff: isStaff(me.role), profile, cc, ep, fp, evt, bp: await eco.bannerPoints(db, me.id), ranks, unread, loginBonus, activeMatch: mm.activeMatchOf(me.id) };
   });
   route('PATCH', '/api/me/profile', true, async (c) => await acc.updateProfile(db, need(c).id, c.body));
   route('GET', '/api/inventory', true, async (c) => {
-    const [items, { cc, ep, fp }] = await Promise.all([eco.inventory(db, need(c).id), eco.balances(db, need(c).id)]);
-    return { items, cc, ep, fp };
+    const [items, { cc, ep, fp }, bp] = await Promise.all([eco.inventory(db, need(c).id), eco.balances(db, need(c).id), eco.bannerPoints(db, need(c).id)]);
+    return { items, cc, ep, fp, bp };
   });
   route('GET', '/api/wallet/history', true, async (c) => await eco.history(db, need(c).id));
 
@@ -108,6 +108,8 @@ export function createCore(opts: CoreOptions) {
     characters: CHARACTERS, costumes: COSTUMES, cosmetics: COSMETICS, stamps: STAMPS, phrases: PHRASES,
     prices: { character: CHARACTER_PRICE, costume: COSTUME_PRICE, exchange: EXCHANGE_COST },
     banners: banners().filter(bannerOpen).map((b) => ({ ...b, items: eco.bannerRates(b) })), missions: MISSIONS,
+    // D-085: ガチャ専用交換所（開催終了後も公開中のガチャなら交換できる）
+    bannerExchanges: banners().filter((b) => b.exchange && b.visible !== false).map((b) => ({ bannerId: b.id, bannerName: b.name, name: b.exchange!.name, outsiderMult: b.exchange!.outsiderMult, items: eco.bannerExchangeItems(b) })),
     tiers: TIERS.map((t) => ({ name: t.name, promoteAt: Number.isFinite(t.promoteAt) ? t.promoteAt : null })), season: CURRENT_SEASON,
     cpu: { levels: LEVEL_NAMES, personalities: Object.values(PERSONALITIES).map((p) => ({ id: p.id, name: p.name, description: p.description })) },
     lessons: LESSON_IDS,
@@ -120,8 +122,9 @@ export function createCore(opts: CoreOptions) {
   // ---- 経済 ----
   route('POST', '/api/gacha/pull', true, async (c) => {
     const r = await eco.gachaPull(db, need(c).id, str(c.body.bannerId, 'バナー'), c.body.count === 10 ? 10 : 1, { free: c.body.free === true, key: typeof c.body.idempotencyKey === 'string' && c.body.idempotencyKey.length <= 100 ? c.body.idempotencyKey : undefined });
-    return { ...r, ...(await eco.balances(db, need(c).id)) };
+    return { ...r, ...(await eco.balances(db, need(c).id)), bp: await eco.bannerPoints(db, need(c).id) };
   });
+  route('POST', '/api/gacha/exchange', true, async (c) => await eco.exchangeBannerCharacter(db, need(c).id, str(c.body.bannerId), str(c.body.characterId)));
   route('GET', '/api/gacha/state', true, async (c) => await eco.gachaState(db, need(c).id));
   route('POST', '/api/shop/buy', true, async (c) => await eco.shopBuy(db, need(c).id, str(c.body.itemType), str(c.body.itemId), typeof c.body.idempotencyKey === 'string' ? c.body.idempotencyKey : undefined));
   route('GET', '/api/actionfx', true, async (c) => await eco.fxState(db, need(c).id));

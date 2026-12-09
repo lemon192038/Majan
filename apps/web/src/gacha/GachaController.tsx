@@ -72,7 +72,7 @@ function FxReveal(p: { it: RevealItem }) {
 }
 
 /** 管理者作成アニメーションの再生（開始・登場・結果前）。アイテムの登場ではレアリティと名前を重ねる */
-function CustomStep(p: { anim: AnimDef; it: RevealItem | null; onDone: () => void }) {
+function CustomStep(p: { anim: AnimDef; it: RevealItem | null; pt: string; onDone: () => void }) {
   const vol = (settings.value as any).volume ?? 0.6;
   const r = p.it?.rarity;
   return (
@@ -83,19 +83,19 @@ function CustomStep(p: { anim: AnimDef; it: RevealItem | null; onDone: () => voi
         <div class="mv-rar">{p.it.rarity}</div>
         <div class="mv-name">{p.it.name}</div>
         {p.it.sub && <div class="mv-sub">「{p.it.sub}」</div>}
-        {p.it.isNew ? <div class="mv-new">NEW</div> : <div class="mv-dup">所持済み → {p.it.kind === 'actionfx' ? '演出P' : '交換P'} +{p.it.points}</div>}
+        {p.it.isNew ? <div class="mv-new">NEW</div> : <div class="mv-dup">所持済み → {p.pt} +{p.it.points}</div>}
       </div>}
     </div>
   );
 }
 
-function Movie(p: { it: RevealItem; art: boolean; cat: any }) {
+function Movie(p: { it: RevealItem; art: boolean; cat: any; pt: string; lite?: boolean }) {
   const ch = p.cat.characters.find((c: any) => c.id === p.it.charId) ?? { name: p.it.name, world: p.it.world };
   const def = CharacterMovieManager.get(p.it.charId, ch);
   const bg = CharacterMovieManager.bg(def);
   const r = p.it.rarity;
   return (
-    <div class={`mv mv-r-${r} mv-cam-${def.cam}`} style={{ '--cc': def.color, ...rarityVars(r) } as any}>
+    <div class={`mv mv-r-${r} mv-cam-${def.cam}${p.lite ? ' mv-lite' : ''}`} style={{ '--cc': def.color, ...rarityVars(r) } as any}>
       <div class="mv-world" style={{ background: bg.bg }} />
       {bg.orb && <div class="mv-orb" style={{ left: `${bg.orb.x}%`, top: `${bg.orb.y}%`, width: `${bg.orb.s}vmin`, height: `${bg.orb.s}vmin`, background: bg.orb.c, boxShadow: `0 0 8vmin ${bg.orb.c}` }} />}
       <div class="mv-rays" />
@@ -110,9 +110,9 @@ function Movie(p: { it: RevealItem; art: boolean; cat: any }) {
         <div class="mv-name">{p.it.name}</div>
         {p.it.sub && <div class="mv-sub">「{p.it.sub}」</div>}
         <div class="mv-meta">{p.it.world} ／ {p.it.attribute}</div>
-        {p.it.isNew ? <div class="mv-new">NEW</div> : <div class="mv-dup">所持済み → 交換P +{p.it.points}</div>}
+        {p.it.isNew ? <div class="mv-new">NEW</div> : <div class="mv-dup">所持済み → {p.pt} +{p.it.points}</div>}
       </div>
-      <div class="mv-line"><Typewriter text={`「${def.line}」`} /></div>
+      {!p.lite && <div class="mv-line"><Typewriter text={`「${def.line}」`} /></div>}
     </div>
   );
 }
@@ -140,6 +140,9 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
   const timers = useRef<number[]>([]);
   const running = useRef(false);
   const steps = plan?.steps ?? PRE;
+  // 重複時のポイント名（D-085: 専用交換ポイントのあるガチャはその名前）
+  const bx = (p.cat?.bannerExchanges ?? []).find((x: any) => x.bannerId === p.req.bannerId);
+  const ptOf = (it: RevealItem | undefined) => (it?.kind === 'actionfx' ? '演出P' : bx?.name ?? '交換P');
   const step = steps[Math.min(idx, steps.length - 1)];
   const resultIdx = () => (planRef.current ? planRef.current.steps.length - 1 : -1);
 
@@ -233,8 +236,10 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
         audio.stopDrone(); audio.impact(top); audio.chime(top);
         if (P) { P.starsOn = false; P.burst(tfx.color, tfx.particles, tfx.rainbow); }
         break;
+      case 'show':
       case 'flip': {
         const it = its[s.i]; const r = it.rarity;
+        if (s.k === 'show' && P) { P.clear(); P.starsOn = false; }
         audio.flip(r); if (RANK[r] >= RANK.SR) audio.chime(r);
         if (RANK[r] >= RANK.SR) P?.burst(RARITY_FX[r].color, 50, RARITY_FX[r].rainbow, undefined, undefined, 0.7);
         break;
@@ -275,8 +280,8 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
   const gc = !plan || step.k === 'intro' || step.k === 'space' || step.k === 'circle' ? NEUTRAL : RARITY_FX[promoted ? top : plan.shown].color;
   const rainbow = plan && (promoted ? RARITY_FX[top].rainbow : RARITY_FX[plan.shown].rainbow);
   const ten = p.req.count === 10;
-  const flipped = step.k === 'flip' || step.k === 'movie' || (step.k === 'custom' && step.i !== undefined) ? (step as any).i + 1 : step.k === 'result' ? items.length : 0;
-  const showCards = ten && (step.k === 'flip' || (step.k === 'movie'));
+  const flipped = step.k === 'flip' || step.k === 'show' || step.k === 'movie' || (step.k === 'custom' && step.i !== undefined) ? (step as any).i + 1 : step.k === 'result' ? items.length : 0;
+  const showCards = ten && step.k === 'flip';
   const cam = step.k === 'space' ? 'cam-dolly' : step.k === 'converge' ? (RANK[top] >= RANK.SSR && promoted ? 'cam-push cam-shake' : 'cam-push') : step.k === 'transcend' ? 'cam-transcend' : step.k === 'burst' && RANK[top] >= RANK.SR ? 'cam-shake' : '';
   const shownR: Rarity = plan ? (promoted ? top : plan.shown) : 'N';
 
@@ -310,10 +315,11 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
             </div>
           ))}</div>
         )}
-        {step.k === 'custom' && animsRef.current.get(step.id) && <CustomStep key={idx} anim={animsRef.current.get(step.id)!} it={step.i !== undefined ? items[step.i] : null} onDone={nextStep} />}
-        {step.k === 'movie' && (items[(step as any).i].kind === 'actionfx'
-          ? <FxReveal it={items[(step as any).i]} />
-          : <Movie it={items[(step as any).i]} art={!!art.get(items[(step as any).i].charId)} cat={p.cat} />)}
+        {step.k === 'custom' && animsRef.current.get(step.id) && <CustomStep key={idx} anim={animsRef.current.get(step.id)!} it={step.i !== undefined ? items[step.i] : null} pt={ptOf(step.i !== undefined ? items[step.i] : undefined)} onDone={nextStep} />}
+        {(step.k === 'movie' || step.k === 'show') && (items[step.i].kind === 'actionfx'
+          ? <FxReveal key={idx} it={items[step.i]} />
+          : <Movie key={idx} it={items[step.i]} art={!!art.get(items[step.i].charId)} cat={p.cat} pt={ptOf(items[step.i])} lite={step.k === 'show'} />)}
+        {ten && flipped > 0 && step.k !== 'result' && <div class="g-count">{flipped} / {items.length}</div>}
       </div>
       {confirmOn && plan?.confirm && <div class={`g-confirm c-${plan.confirm}`}>{plan.confirm} 確定！</div>}
       {skipWait && <div class="g-wait">結果を受信中…</div>}
@@ -326,10 +332,10 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
               <div class="pic">{it.kind === 'actionfx' ? <div class="fb fxi">{it.attribute}</div> : art.get(it.charId) ? <img src={GachaAssetManager.url(it.charId)} alt="" draggable={false} /> : <div class="fb">{it.attribute}</div>}</div>
               <b class="cr">{it.rarity}</b>
               <div class="nm">{it.name}{it.sub && <small>「{it.sub}」</small>}</div>
-              <div class="st">{it.isNew ? <span class="chip ok">NEW</span> : <span class="muted">{it.kind === 'actionfx' ? '演出P' : '交換P'} +{it.points}</span>}</div>
+              <div class="st">{it.isNew ? <span class="chip ok">NEW</span> : <span class="muted">{ptOf(it)} +{it.points}</span>}</div>
             </div>
           ))}</div>
-          <p class="muted">最高レアリティ: <b style={{ color: RARITY_FX[top].color }}>{top}</b> ／ NEW {items.filter((x) => x.isNew).length}{items[0]?.kind === 'actionfx' ? '種' : '体'} ／ {items[0]?.kind === 'actionfx' ? '演出P' : '交換P'} +{items.reduce((a, x) => a + x.points, 0)}</p>
+          <p class="muted">最高レアリティ: <b style={{ color: RARITY_FX[top].color }}>{top}</b> ／ NEW {items.filter((x) => x.isNew).length}{items[0]?.kind === 'actionfx' ? '種' : '体'} ／ {ptOf(items[0])} +{items.reduce((a, x) => a + x.points, 0)}</p>
           <button class="btn primary" style={{ width: '100%' }} onClick={close}>閉じる</button>
         </div>
       )}

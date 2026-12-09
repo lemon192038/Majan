@@ -86,6 +86,18 @@ export function Shop() {
           </div></div>
         </>
       )}
+      {tab === 'exchange' && (cat.bannerExchanges ?? []).map((x: any) => {
+        const bal = inv.bp?.[x.bannerId] ?? 0;
+        const list = cat.characters.filter((c: any) => x.items.includes(c.id));
+        return (
+          <div class="panel"><h2>{x.name}<span class="spacer" /> <span class="cc">{x.name} {bal.toLocaleString()}</span></h2>
+            <p class="muted">「{x.bannerName}」で重複したキャラクターは{x.name}になります（N100 / R200 / SR400 / SSR800 / UR1500 / LR2500{x.outsiderMult !== 1 ? `。このガチャ専用キャラ以外の重複は${x.outsiderMult}倍` : ''}）。{x.name}はこのガチャのキャラクターとの交換に使えます。</p>
+            <div class="grid">{list.map((c: any) => <div><Chara id={c.id} h={120} locked={!owns('character', c.id)} />
+              {owns('character', c.id) ? <span class="chip ok">所持</span> : <button class="btn small" disabled={bal < cat.prices.exchange[c.rarity]} onClick={() => setConfirm({ label: `${c.name} を${x.name} ${cat.prices.exchange[c.rarity]} で交換しますか？`, run: async () => { if (await call(api('/api/gacha/exchange', { bannerId: x.bannerId, characterId: c.id }))) { showToast('交換しました'); void reload(); } } })}>{cat.prices.exchange[c.rarity]} P</button>}</div>)}</div>
+            {!list.length && <p class="muted">交換できるキャラクターはまだありません。</p>}
+          </div>
+        );
+      })}
       {tab === 'exchange' && (
         <div class="panel"><h2>交換所（重複交換ポイント）</h2>
           <p class="muted">ガチャで重複したキャラクター・衣装は交換ポイントに変換されます（N100 / R200 / SR400 / SSR800 / UR1500 / LR2500）。</p>

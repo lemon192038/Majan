@@ -9,8 +9,8 @@ import { FX_CATEGORIES, FX_DUP_POINTS, FX_EXCHANGE_COST, FxCategory, defaultFx, 
 import { bannerOpen, banners, fxFind, fxItems, poolOf, settings, weightOf, RuntimeBanner } from './config/runtime.js';
 const fxById = fxFind;
 
-/** CC=クロニクルコイン / EP=交換P / FP=演出P / EVT=イベントP */
-export type Currency = 'CC' | 'EP' | 'FP' | 'EVT';
+/** CC=クロニクルコイン / EP=交換P / FP=演出P / EVT=イベントP / BP:<ガチャID>=ガチャ専用交換P（D-085） */
+export type Currency = 'CC' | 'EP' | 'FP' | 'EVT' | `BP:${string}`;
 export const CURRENCIES: Currency[] = ['CC', 'EP', 'FP', 'EVT'];
 
 export async function balance(db: DB, accountId: number, currency: Currency = 'CC'): Promise<number> {
@@ -33,7 +33,7 @@ export async function post(db: DB, accountId: number, currency: Currency, amount
     await db.prepare('SELECT id FROM accounts WHERE id = ? FOR UPDATE').get(accountId);
     if (key && await db.prepare('SELECT 1 FROM currency_ledger WHERE account_id = ? AND idempotency_key = ?').get(accountId, key)) return false;
     const bal = await balance(db, accountId, currency);
-    if (bal + amount < 0) throw err(400, 'insufficient', currency === 'CC' ? MSG.noCC : currency === 'FP' ? '演出ポイントが不足しています。' : '交換ポイントが不足しています。');
+    if (bal + amount < 0) throw err(400, 'insufficient', currency === 'CC' ? MSG.noCC : currency === 'FP' ? '演出ポイントが不足しています。' : currency.startsWith('BP:') ? `${banners().find((b) => `BP:${b.id}` === currency)?.exchange?.name ?? '専用交換ポイント'}が不足しています。` : '交換ポイントが不足しています。');
     await db.prepare('INSERT INTO currency_ledger (account_id, currency, amount, balance_after, transaction_type, reference_id, idempotency_key, created_at) VALUES (?,?,?,?,?,?,?,?)')
       .run(accountId, currency, amount, bal + amount, type, ref, key, Date.now());
     return true;
@@ -45,12 +45,44 @@ export const spendCC = (db: DB, id: number, amount: number, type: string, ref: s
 
 /** 台帳の整合性検証（残高 = 金額の総和） */
 export async function verifyLedger(db: DB, accountId: number): Promise<boolean> {
-  for (const cur of CURRENCIES) {
+  const extra = (await db.prepare("SELECT DISTINCT currency FROM currency_ledger WHERE account_id = ? AND currency LIKE 'BP:%'").all(accountId) as { currency: string }[]).map((r) => r.currency);
+  for (const cur of [...CURRENCIES, ...extra]) {
     const rows = await db.prepare('SELECT amount, balance_after FROM currency_ledger WHERE account_id = ? AND currency = ? ORDER BY id').all(accountId, cur) as { amount: number; balance_after: number }[];
     let s = 0;
     for (const r of rows) { s += r.amount; if (s !== r.balance_after || s < 0) return false; }
   }
   return true;
+}
+
+/** ガチャ専用交換ポイントの残高（D-085）。{ ガチャID: 残高 } */
+export async function bannerPoints(db: DB, accountId: number): Promise<Record<string, number>> {
+  const rows = await db.prepare("SELECT l.currency, l.balance_after FROM currency_ledger l WHERE l.account_id = ? AND l.currency LIKE 'BP:%' AND l.id = (SELECT MAX(id) FROM currency_ledger x WHERE x.account_id = l.account_id AND x.currency = l.currency)").all(accountId) as { currency: string; balance_after: number }[];
+  return Object.fromEntries(rows.map((r) => [r.currency.slice(3), Number(r.balance_after)]));
+}
+
+/** 専用交換ポイントの重複換算（標準キャラは倍率を掛ける） */
+export function bannerDupPoints(b: RuntimeBanner, charId: string, rarity: Rarity): number {
+  const custom = !!(CHARACTERS.find((c) => c.id === charId) as { custom?: boolean } | undefined)?.custom;
+  return Math.round(DUPLICATE_POINTS[rarity] * (custom ? 1 : (b.exchange?.outsiderMult ?? 1)));
+}
+
+/** 専用交換ポイントで交換できるキャラ: そのガチャの排出対象のうち管理者作成キャラ（非公開は除く） */
+export function bannerExchangeItems(b: RuntimeBanner): string[] {
+  if (b.kind !== 'character' || !b.exchange) return [];
+  const ids = new Set(RARITIES.flatMap((r) => poolOf(b, r)));
+  return CHARACTERS.filter((c) => ids.has(c.id) && (c as { custom?: boolean }).custom && c.releaseStatus !== 'hidden').map((c) => c.id);
+}
+
+export async function exchangeBannerCharacter(db: DB, accountId: number, bannerId: string, characterId: string) {
+  const b = banners().find((x) => x.id === bannerId && x.exchange && x.visible !== false);
+  if (!b || !bannerExchangeItems(b).includes(characterId)) throw err(404, 'not_found', MSG.notFound);
+  const c = CHARACTERS.find((x) => x.id === characterId)!;
+  return tx(db, async () => {
+    if (await ownsItem(db, accountId, 'character', c.id)) throw err(409, 'owned', 'すでに所持しています。');
+    await post(db, accountId, `BP:${b.id}`, -EXCHANGE_COST[c.rarity], 'exchange', c.id, null);
+    await grantItem(db, accountId, 'character', c.id, `exchange:${b.id}`);
+    return { cost: EXCHANGE_COST[c.rarity], bp: await bannerPoints(db, accountId) };
+  });
 }
 
 export async function history(db: DB, accountId: number, limit = 50) {
@@ -125,9 +157,10 @@ export async function gachaPull(db: DB, accountId: number, bannerId: string, cou
       const isNew = await grantItem(db, accountId, type, itemId, `gacha:${b.id}`);
       let points = 0;
       if (!isNew) {
-        // 演出ガチャの重複は専用の演出ポイント（FP）へ変換
-        points = b.kind === 'actionfx' ? FX_DUP_POINTS[rarity] : DUPLICATE_POINTS[rarity];
-        await post(db, accountId, b.kind === 'actionfx' ? 'FP' : 'EP', points, 'duplicate', itemId, null);
+        // 演出ガチャの重複は演出ポイント（FP）、専用交換ポイントのあるキャラガチャはそのポイント（D-085）
+        const own = b.exchange && type === 'character';
+        points = b.kind === 'actionfx' ? FX_DUP_POINTS[rarity] : own ? bannerDupPoints(b, itemId, rarity) : DUPLICATE_POINTS[rarity];
+        await post(db, accountId, b.kind === 'actionfx' ? 'FP' : own ? `BP:${b.id}` : 'EP', points, 'duplicate', itemId, null);
       }
       results.push({ itemId, rarity, isNew, points, slot });
     }

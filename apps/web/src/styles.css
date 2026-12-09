@@ -1018,3 +1018,9 @@ body.gacha-open { overflow: hidden; touch-action: none; }
 .tl-clip.t-video { background: linear-gradient(#2a8a7a, #1c6457); }
 .ap-video { object-fit: contain; }
 .cs-slot-btn video { width: 100%; height: 100%; object-fit: cover; }
+/* D-085: 結果を1体ずつ立ち絵で表示（短縮版の登場画面）と進行表示 */
+.mv-lite { animation-duration: .18s; }
+.mv-lite .mv-plate { animation-duration: .35s; animation-delay: .1s; }
+.mv-lite .mv-chara { animation: mv-lite-in .35s cubic-bezier(.2, 1, .3, 1) both; }
+@keyframes mv-lite-in { from { opacity: 0; transform: translateX(-50%) translateY(3%) scale(.97); } to { opacity: 1; transform: translateX(-50%); } }
+.g-count { position: absolute; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 30; padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, .45); color: #fff; font-weight: 700; font-size: 14px; letter-spacing: .05em; pointer-events: none; }
