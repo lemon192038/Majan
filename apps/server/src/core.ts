@@ -189,7 +189,7 @@ export function createCore(opts: CoreOptions) {
   route('POST', '/api/rooms/:code/join', true, async (c) => mm.joinFriendRoom(need(c), c.params[0], c.body.password as string | undefined));
   route('POST', '/api/rooms/:code/leave', true, async (c) => { mm.leaveFriendRoom(need(c), c.params[0]); return { ok: true }; });
   route('POST', '/api/rooms/:code/cpu', true, async (c) => mm.setRoomCpu(need(c), c.params[0], Number(c.body.seat), c.body.cpu === null ? null : c.body.cpu));
-  route('POST', '/api/rooms/:code/start', true, async (c) => mm.startFriendRoom(need(c), c.params[0], c.body.fillCpu !== false));
+  route('POST', '/api/rooms/:code/start', true, async (c) => mm.startFriendRoom(need(c), c.params[0], c.body.fillCpu !== false, c.body.cpu));
   route('POST', '/api/rooms/:code/chat', true, async (c) => { mm.roomChat(need(c), c.params[0], await social.buildChatContent(db, need(c).id, c.body as Record<string, string>)); return { ok: true }; });
   route('POST', '/api/rooms/:code/invite', true, async (c) => {
     const t = await acc.accountByPublicId(db, str(c.body.publicId));

@@ -427,6 +427,19 @@ describe('対局（サーバー権威）', () => {
     const gr = app.mm.rooms.get(s.data.matchId)!;
     expect(gr.seats.filter((x) => x.cpu).length).toBe(1);
     gr.dispose();
+    // D-087: 席のCPUの強さ・性格を変更でき、空席補充も指定した強さになる
+    const h2 = await user('host2');
+    const r2 = (await api('/api/rooms', { token: h2.token, body: { players: 4, length: 'tonpuu' } })).data;
+    const set = await api(`/api/rooms/${r2.code}/cpu`, { token: h2.token, body: { seat: 1, cpu: { level: 3, personality: 'balance' } } });
+    expect(set.data.seats[1].cpu.level).toBe(3);
+    const ch = set.data.seats[1].characterId;
+    const set2 = await api(`/api/rooms/${r2.code}/cpu`, { token: h2.token, body: { seat: 1, cpu: { level: 20, personality: 'balance', characterId: ch } } });
+    expect(set2.data.seats[1]).toMatchObject({ characterId: ch, cpu: { level: 20 } });
+    expect((await api(`/api/rooms/${r2.code}/cpu`, { token: g.token, body: { seat: 2, cpu: { level: 1 } } })).status).toBe(403);
+    const s2 = await api(`/api/rooms/${r2.code}/start`, { token: h2.token, body: { fillCpu: true, cpu: { level: 15, personality: 'balance' } } });
+    const g2 = app.mm.rooms.get(s2.data.matchId)!;
+    expect(g2.seats.filter((x) => x.cpu).map((x) => x.cpu!.level).sort((a, b) => a - b)).toEqual([15, 15, 20]);
+    g2.dispose();
     const q1 = await user('q1'), q2 = await user('q2'), q3 = await user('q3');
     expect((await api('/api/queue/join', { token: q1.token, body: { players: 3, length: 'tonpuu' } })).data.status).toBe('waiting');
     await api('/api/queue/join', { token: q2.token, body: { players: 3, length: 'tonpuu' } });

@@ -294,13 +294,15 @@ export class MatchManager {
     return this.roomPublic(r);
   }
 
-  async startFriendRoom(acc: Account, code: string, fillCpu: boolean) {
+  /** fill: 空席に補充するCPUの設定（強さ・性格。省略時は Lv8・バランス）（D-087） */
+  async startFriendRoom(acc: Account, code: string, fillCpu: boolean, fill?: unknown) {
     const r = this.room(code);
     if (r.hostId !== acc.id) throw err(403, 'not_host', 'ホストのみ操作できます。');
     if (r.matchId) throw err(409, 'started', '対局はすでに開始しています。');
     for (let i = 0; i < r.players; i++) if (!r.seats[i]) {
       if (!fillCpu) throw err(400, 'not_full', '席が埋まっていません。');
-      r.seats[i] = this.cpuSeat({ level: 8 }, i);
+      const f = (fill && typeof fill === 'object' ? fill : {}) as Record<string, unknown>;
+      r.seats[i] = this.cpuSeat({ level: f.level ?? 8, personality: f.personality }, i);
     }
     for (const s of r.seats) if (s?.accountId && this.activeMatchOf(s.accountId)) throw err(409, 'in_match', `${s.name}さんは対局中です。`);
     r.matchId = 'starting';

@@ -152,7 +152,29 @@ export function Play(p: { tab?: string }) {
   return <div class="page"><div class="panel"><p>このモードは準備中です。</p><button class="btn" onClick={() => go('/play')}>戻る</button></div></div>;
 }
 
+/** CPUの強さ・性格（・見た目）の選択（友人戦の席編集・補充設定。D-087） */
+function CpuSelects(p: { cpu: any; set: (c: any) => void; look?: boolean }) {
+  const cat = catalog.value;
+  return (
+    <div class="cpu-sel">
+      <label>強さ <select value={p.cpu.level} onChange={(e) => p.set({ ...p.cpu, level: Number((e.target as HTMLSelectElement).value) })}>
+        {cat.cpu.levels.map((n: string, i: number) => <option value={i + 1}>{i + 1}. {n}</option>)}
+      </select></label>
+      <label>性格 <select value={p.cpu.personality} onChange={(e) => p.set({ ...p.cpu, personality: (e.target as HTMLSelectElement).value })}>
+        {cat.cpu.personalities.map((x: any) => <option value={x.id}>{x.name}</option>)}
+      </select></label>
+      {p.look && <label>見た目 <select value={p.cpu.characterId} onChange={(e) => p.set({ ...p.cpu, characterId: (e.target as HTMLSelectElement).value })}>
+        {cat.characters.filter((c: any) => c.releaseStatus !== 'hidden' || c.id === p.cpu.characterId).map((c: any) => <option value={c.id}>{c.name}</option>)}
+      </select></label>}
+    </div>
+  );
+}
+const ROOM_CPU_KEY = 'mc_room_cpu';
+
 export function RoomScreen(p: { code: string }) {
+  // 追加・補充するCPUの既定（端末に保存）
+  const [def, setDefRaw] = useState<any>(() => { try { return { level: 8, personality: 'balance', ...JSON.parse(localStorage.getItem(ROOM_CPU_KEY) ?? '{}') }; } catch { return { level: 8, personality: 'balance' }; } });
+  const setDef = (c: any) => { setDefRaw(c); try { localStorage.setItem(ROOM_CPU_KEY, JSON.stringify({ level: c.level, personality: c.personality })); } catch { /* 保存不可は無視 */ } };
   const [room, setRoom] = useState<any>(null);
   const [friends, setFriends] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
@@ -180,15 +202,19 @@ export function RoomScreen(p: { code: string }) {
         {room.seats.map((s: any, i: number) => (
           <div class="panel">
             {s ? <><Chara id={s.characterId} h={90} /><div>{s.name}</div>
-              {s.cpu && <div class="muted">Lv{s.cpu.level} {cat.cpu.levels[s.cpu.level - 1]} / {cat.cpu.personalities.find((x: any) => x.id === s.cpu.personality)?.name}</div>}
+              {s.cpu && !isHost && <div class="muted">Lv{s.cpu.level} {cat.cpu.levels[s.cpu.level - 1]} / {cat.cpu.personalities.find((x: any) => x.id === s.cpu.personality)?.name}</div>}
+              {isHost && s.cpu && <CpuSelects look cpu={{ ...s.cpu, characterId: s.characterId }} set={(c) => call(api(`/api/rooms/${room.code}/cpu`, { seat: i, cpu: c }))} />}
               {isHost && s.cpu && <button class="btn small" onClick={() => call(api(`/api/rooms/${room.code}/cpu`, { seat: i, cpu: null }))}>外す</button>}</>
-              : <><p class="muted">空席</p>{isHost && <button class="btn small" onClick={() => call(api(`/api/rooms/${room.code}/cpu`, { seat: i, cpu: { level: 8, personality: 'balance' } }))}>CPUを追加</button>}</>}
+              : <><p class="muted">空席</p>{isHost && <button class="btn small" onClick={() => call(api(`/api/rooms/${room.code}/cpu`, { seat: i, cpu: def }))}>CPUを追加</button>}</>}
           </div>
         ))}
       </div>
       {isHost && (
         <div class="panel">
-          <div class="row"><button class="btn primary" onClick={() => call(api(`/api/rooms/${room.code}/start`, { fillCpu: true }))}>開始（空席はCPU補充）</button></div>
+          <h3 style={{ marginTop: 0 }}>追加・補充するCPU</h3>
+          <CpuSelects cpu={def} set={setDef} />
+          <p class="muted" style={{ margin: '4px 0 8px' }}>「CPUを追加」と開始時の空席補充はこの設定になります。追加済みのCPUは各席で変更できます。キャラクターとCPUの強さは無関係です。</p>
+          <div class="row"><button class="btn primary" onClick={() => call(api(`/api/rooms/${room.code}/start`, { fillCpu: true, cpu: def }))}>開始（空席はCPU補充）</button></div>
           <h3>フレンドを招待</h3>
           <div class="row">{friends.map((f) => <button class="btn small" onClick={async () => { if (await call(api(`/api/rooms/${room.code}/invite`, { publicId: f.publicId }))) showToast(`${f.name}さんを招待しました`); }}>{f.name}</button>)}{friends.length === 0 && <span class="muted">フレンドがいません</span>}</div>
         </div>
