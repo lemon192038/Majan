@@ -239,7 +239,7 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
       case 'show':
       case 'flip': {
         const it = its[s.i]; const r = it.rarity;
-        if (s.k === 'show' && P) { P.clear(); P.starsOn = false; }
+        if (s.k === 'show') { skipCtl.guard(400); if (P) { P.clear(); P.starsOn = false; } }
         audio.flip(r); if (RANK[r] >= RANK.SR) audio.chime(r);
         if (RANK[r] >= RANK.SR) P?.burst(RARITY_FX[r].color, 50, RARITY_FX[r].rainbow, undefined, undefined, 0.7);
         break;
@@ -271,6 +271,7 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
     // 自動進行（管理者作成アニメーションは再生終了で進む＝動画の読み込み待ちで途中に切れない。安全のため上限あり）
     if (s.k === 'result') return;
     const ms = pl ? stepMs(s, pl, its, quality) : stepMs(s, { promote: false, confirm: null, hidden: null } as any, its, quality);
+    if (ms <= 0 && s.k !== 'custom') return; // 立ち絵・登場ムービーはタップで次へ（D-086）
     later(s.k === 'custom' ? ms + 20000 : ms, nextStep);
   }, [idx, epoch]);
 
@@ -320,6 +321,7 @@ export function GachaController(props: { req: PullRequest; cat: any; onSettled?:
           ? <FxReveal key={idx} it={items[step.i]} />
           : <Movie key={idx} it={items[step.i]} art={!!art.get(items[step.i].charId)} cat={p.cat} pt={ptOf(items[step.i])} lite={step.k === 'show'} />)}
         {ten && flipped > 0 && step.k !== 'result' && <div class="g-count">{flipped} / {items.length}</div>}
+        {(step.k === 'show' || step.k === 'movie') && <div class="g-tapnext">タップで次へ</div>}
       </div>
       {confirmOn && plan?.confirm && <div class={`g-confirm c-${plan.confirm}`}>{plan.confirm} 確定！</div>}
       {skipWait && <div class="g-wait">結果を受信中…</div>}

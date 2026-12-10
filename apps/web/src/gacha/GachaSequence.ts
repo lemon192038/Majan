@@ -89,8 +89,9 @@ export function stepMs(step: Step, plan: Plan, items: RevealItem[], q: Quality):
     case 'converge': return (plan.promote ? 2600 : 1800) * k + (plan.confirm ? 700 : 0);
     case 'transcend': return (plan.hidden === 'eclipse' ? 3200 : 2400) * k;
     case 'burst': return 650 * k;
-    case 'movie': return RARITY_FX[items[step.i].rarity].movieMs * (q === 'low' ? 0.8 : 1);
-    case 'show': return ({ N: 800, R: 900, SR: 1200, SSR: 1600, UR: 2000, LR: 2200 } as Record<string, number>)[items[step.i].rarity] * k;
+    case 'movie': return 0;
+    // D-086: 立ち絵・登場ムービーは自動で進まない（タップで次へ）
+    case 'show': return 0;
     case 'flip': return (RANK[items[step.i].rarity] >= RANK.SSR ? 900 : RANK[items[step.i].rarity] >= RANK.SR ? 560 : 340) * k;
     case 'custom': return Math.min(step.dur, GACHA_ANIM_MAX);
     case 'result': return 0;
